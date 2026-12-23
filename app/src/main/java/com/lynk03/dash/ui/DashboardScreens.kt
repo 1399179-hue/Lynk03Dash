@@ -71,7 +71,6 @@ fun DashboardRoot(
     onToggleRecording: () -> Unit,
     onToggleAudioAlerts: (Boolean) -> Unit,
     onReadDtcs: () -> Unit,
-    onClearDtcs: () -> Unit,
     onResetPeaks: () -> Unit,
     onUpdateShiftRpm: (Int) -> Unit,
     onUpdateSpeedAlert: (Int) -> Unit,
@@ -170,7 +169,6 @@ fun DashboardRoot(
                 onConnectWifiObd = onConnectWifiObd,
                 onToggleAudioAlerts = onToggleAudioAlerts,
                 onReadDtcs = onReadDtcs,
-                onClearDtcs = onClearDtcs,
                 onUpdateShiftRpm = onUpdateShiftRpm,
                 onUpdateSpeedAlert = onUpdateSpeedAlert,
                 onDismiss = { settingsOpen = false },
@@ -481,7 +479,6 @@ private fun SettingsOverlay(
     onConnectWifiObd: (String, Int) -> Unit,
     onToggleAudioAlerts: (Boolean) -> Unit,
     onReadDtcs: () -> Unit,
-    onClearDtcs: () -> Unit,
     onUpdateShiftRpm: (Int) -> Unit,
     onUpdateSpeedAlert: (Int) -> Unit,
     onDismiss: () -> Unit,
@@ -615,13 +612,10 @@ private fun SettingsOverlay(
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = onReadDtcs) {
-                    Text("读取 ECU 故障码", color = palette.textPrimary)
-                }
-                OutlinedButton(onClick = onClearDtcs) {
-                    Text("清除故障码", color = palette.warning)
+                    Text("只读检测 ECU 故障码", color = palette.textPrimary)
                 }
                 Text(
-                    text = if (state.dtcCodes.isEmpty()) "故障码：无" else "故障码：${state.dtcCodes.joinToString()}",
+                    text = if (state.dtcCodes.isEmpty()) "故障码：无（纯只读，不清除冻结帧）" else "故障码：${state.dtcCodes.joinToString()}",
                     color = if (state.dtcCodes.isEmpty()) palette.textMuted else palette.danger,
                     fontSize = 14.sp,
                 )

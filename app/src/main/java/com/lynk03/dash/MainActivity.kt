@@ -101,7 +101,6 @@ class MainActivity : ComponentActivity() {
                     DashPreferences.saveAudioAlerts(this, enabled)
                 },
                 onReadDtcs = repository::readDtcs,
-                onClearDtcs = repository::clearDtcs,
                 onResetPeaks = repository::resetPeaks,
                 onUpdateShiftRpm = {
                     shiftRpm = it

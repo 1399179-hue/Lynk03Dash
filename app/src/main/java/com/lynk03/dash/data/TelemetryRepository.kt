@@ -149,14 +149,6 @@ class TelemetryRepository(context: Context) {
         }
     }
 
-    fun clearDtcs() {
-        worker?.execute {
-            val transport = activeObdTransport() ?: return@execute
-            transport.sendCommand("04", timeoutMs = 1200)
-            _state.value = _state.value.copy(dtcCodes = emptyList())
-        }
-    }
-
     fun resetPeaks() {
         sprintStartMs = null
         _state.value = _state.value.copy(
