@@ -1,6 +1,7 @@
 package com.lynk03.dash.data
 
 import android.content.Context
+import com.lynk03.dash.obd.Elm327WifiClient
 
 enum class DashThemeMode(val label: String) {
     LYNK_SPORT("赛道红黑"),
@@ -11,6 +12,7 @@ enum class DashThemeMode(val label: String) {
 enum class DataSourceMode(val label: String) {
     AUTO_HEADUNIT("自动（车机原生 + GPS）"),
     OBD_BLUETOOTH("蓝牙 OBD-II (ELM327)"),
+    OBD_WIFI("Wi-Fi OBD-II (TCP)"),
     DEMO("离线演示模式"),
 }
 
@@ -30,10 +32,14 @@ data class TelemetryState(
     val oilTempC: Float? = null,
     val intakeTempC: Float? = null,
     val throttlePercent: Float? = null,
+    val acceleratorPercent: Float? = null,
     val engineLoadPercent: Float? = null,
     val batteryVolts: Float? = null,
     val ambientTempC: Float? = null,
     val rangeKm: Int? = null,
+    val odometerKm: Int? = null,
+    val fuelPercent: Float? = null,
+    val driveMode: String? = null,
     val tpms: TpmsReadings = TpmsReadings(),
     val activeSource: String = "初始化中",
     val sourceDetail: String = "",
@@ -46,6 +52,11 @@ data class TelemetryState(
     val zeroToHundredBestSec: Float? = null,
     val boostHistory: List<Float> = emptyList(),
     val rpmHistory: List<Int> = emptyList(),
+    val activeWarning: String? = null,
+    val isNightMode: Boolean = true,
+    val isRecording: Boolean = false,
+    val logSampleCount: Int = 0,
+    val lastLogFileName: String? = null,
 )
 
 object DashPreferences {
@@ -54,9 +65,12 @@ object DashPreferences {
     private const val KEY_SOURCE = "source_mode"
     private const val KEY_OBD_MAC = "obd_mac"
     private const val KEY_OBD_NAME = "obd_name"
+    private const val KEY_WIFI_HOST = "wifi_obd_host"
+    private const val KEY_WIFI_PORT = "wifi_obd_port"
     private const val KEY_SHIFT_RPM = "shift_rpm"
     private const val KEY_REDLINE_RPM = "redline_rpm"
     private const val KEY_SPEED_LIMIT = "speed_limit_kmh"
+    private const val KEY_AUDIO_ALERTS = "audio_alerts"
 
     fun loadTheme(context: Context): DashThemeMode =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -92,6 +106,21 @@ object DashPreferences {
             .apply()
     }
 
+    fun loadWifiObd(context: Context): Pair<String, Int> {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val host = prefs.getString(KEY_WIFI_HOST, null)?.takeIf { it.isNotBlank() }
+            ?: Elm327WifiClient.DEFAULT_HOST
+        val port = prefs.getInt(KEY_WIFI_PORT, Elm327WifiClient.DEFAULT_PORT).coerceIn(1, 65535)
+        return host to port
+    }
+
+    fun saveWifiObd(context: Context, host: String, port: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_WIFI_HOST, host.trim().ifEmpty { Elm327WifiClient.DEFAULT_HOST })
+            .putInt(KEY_WIFI_PORT, port.coerceIn(1, 65535))
+            .apply()
+    }
+
     fun loadShiftRpm(context: Context): Int =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getInt(KEY_SHIFT_RPM, 5800).coerceIn(3000, 7500)
@@ -117,5 +146,14 @@ object DashPreferences {
     fun saveSpeedAlertKmh(context: Context, kmh: Int) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putInt(KEY_SPEED_LIMIT, kmh.coerceIn(60, 260)).apply()
+    }
+
+    fun loadAudioAlerts(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_AUDIO_ALERTS, true)
+
+    fun saveAudioAlerts(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_AUDIO_ALERTS, enabled).apply()
     }
 }

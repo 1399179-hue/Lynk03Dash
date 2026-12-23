@@ -20,6 +20,7 @@ import com.lynk03.dash.data.DashPreferences
 import com.lynk03.dash.data.DashThemeMode
 import com.lynk03.dash.data.DataSourceMode
 import com.lynk03.dash.data.TelemetryRepository
+import com.lynk03.dash.obd.Elm327WifiClient
 import com.lynk03.dash.ui.DashboardRoot
 
 class MainActivity : ComponentActivity() {
@@ -29,6 +30,9 @@ class MainActivity : ComponentActivity() {
     private var shiftRpm by mutableIntStateOf(5800)
     private var redlineRpm by mutableIntStateOf(6500)
     private var speedAlertKmh by mutableIntStateOf(120)
+    private var audioAlertsEnabled by mutableStateOf(true)
+    private var wifiHost by mutableStateOf(Elm327WifiClient.DEFAULT_HOST)
+    private var wifiPort by mutableIntStateOf(Elm327WifiClient.DEFAULT_PORT)
     private var pairedDevices by mutableStateOf<List<Pair<String, String>>>(emptyList())
 
     private val permissionLauncher =
@@ -50,6 +54,10 @@ class MainActivity : ComponentActivity() {
         shiftRpm = DashPreferences.loadShiftRpm(this)
         redlineRpm = DashPreferences.loadRedlineRpm(this)
         speedAlertKmh = DashPreferences.loadSpeedAlertKmh(this)
+        audioAlertsEnabled = DashPreferences.loadAudioAlerts(this)
+        val wifi = DashPreferences.loadWifiObd(this)
+        wifiHost = wifi.first
+        wifiPort = wifi.second
 
         requestNeededPermissions()
         repository.start()
@@ -64,6 +72,9 @@ class MainActivity : ComponentActivity() {
                 shiftRpm = shiftRpm,
                 redlineRpm = redlineRpm,
                 speedAlertKmh = speedAlertKmh,
+                audioAlertsEnabled = audioAlertsEnabled,
+                wifiHost = wifiHost,
+                wifiPort = wifiPort,
                 pairedDevices = pairedDevices,
                 onThemeSelected = {
                     themeMode = it
@@ -77,15 +88,29 @@ class MainActivity : ComponentActivity() {
                     sourceMode = DataSourceMode.OBD_BLUETOOTH
                     repository.connectObd(mac, name)
                 },
+                onConnectWifiObd = { host, port ->
+                    wifiHost = host
+                    wifiPort = port
+                    sourceMode = DataSourceMode.OBD_WIFI
+                    repository.connectWifiObd(host, port)
+                },
+                onToggleRecording = repository::toggleRecording,
+                onToggleAudioAlerts = { enabled ->
+                    audioAlertsEnabled = enabled
+                    repository.audioAlertsEnabled = enabled
+                    DashPreferences.saveAudioAlerts(this, enabled)
+                },
                 onReadDtcs = repository::readDtcs,
                 onClearDtcs = repository::clearDtcs,
                 onResetPeaks = repository::resetPeaks,
                 onUpdateShiftRpm = {
                     shiftRpm = it
+                    repository.shiftRpmThreshold = it
                     DashPreferences.saveShiftRpm(this, it)
                 },
                 onUpdateSpeedAlert = {
                     speedAlertKmh = it
+                    repository.speedAlertThreshold = it
                     DashPreferences.saveSpeedAlertKmh(this, it)
                 },
                 onRefreshDevices = {

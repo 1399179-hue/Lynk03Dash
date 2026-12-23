@@ -1,13 +1,15 @@
 package com.lynk03.dash.data
 
 import android.content.Context
-import android.os.BatteryManager
 import android.os.SystemClock
 import com.lynk03.dash.obd.Elm327BluetoothClient
 import com.lynk03.dash.obd.Elm327Parser
+import com.lynk03.dash.obd.Elm327Transport
+import com.lynk03.dash.obd.Elm327WifiClient
 import com.lynk03.dash.vehicle.EcarxSensorReader
 import com.lynk03.dash.vehicle.GpsSpeedReader
 import com.lynk03.dash.vehicle.LynkHeadUnit
+import com.lynk03.dash.vehicle.VhalVehicleReader
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,13 +20,18 @@ import kotlin.math.sin
 
 /**
  * Pure-local multi-source vehicle telemetry engine.
- * Combines ECARX head-unit sensors, GNSS speed fallback, Bluetooth ELM327 OBD-II, or offline demo mode.
+ * Combines ECARX AdaptAPI sensors, AOSP CarPropertyManager fallback, GNSS speed,
+ * Bluetooth/Wi-Fi ELM327 OBD-II, CSV datalogger, and threshold alerts without login or cloud calls.
  */
 class TelemetryRepository(context: Context) {
     private val appContext = context.applicationContext
     private val ecarx = EcarxSensorReader(appContext)
+    private val vhal = VhalVehicleReader(appContext)
     private val gps = GpsSpeedReader(appContext)
-    private val obd = Elm327BluetoothClient(appContext)
+    private val btObd = Elm327BluetoothClient(appContext)
+    private val wifiObd = Elm327WifiClient()
+    private val datalogger = CsvDatalogger(appContext)
+    private val alerts = AlertCoordinator()
     private val headUnit = LynkHeadUnit.current()
 
     private val _state = MutableStateFlow(
@@ -37,6 +44,10 @@ class TelemetryRepository(context: Context) {
 
     @Volatile var sourceMode: DataSourceMode = DashPreferences.loadSource(appContext)
         private set
+
+    @Volatile var shiftRpmThreshold: Int = DashPreferences.loadShiftRpm(appContext)
+    @Volatile var speedAlertThreshold: Int = DashPreferences.loadSpeedAlertKmh(appContext)
+    @Volatile var audioAlertsEnabled: Boolean = DashPreferences.loadAudioAlerts(appContext)
 
     private var worker: ScheduledExecutorService? = null
     private var slowTick = 0
@@ -57,18 +68,22 @@ class TelemetryRepository(context: Context) {
     fun stop() {
         worker?.shutdownNow()
         worker = null
+        datalogger.stop()
+        alerts.release()
         gps.stop()
-        obd.close()
+        btObd.close()
+        wifiObd.close()
     }
 
     fun setSourceMode(mode: DataSourceMode) {
         sourceMode = mode
         DashPreferences.saveSource(appContext, mode)
         if (mode == DataSourceMode.AUTO_HEADUNIT) gps.start() else gps.stop()
-        if (mode != DataSourceMode.OBD_BLUETOOTH) obd.close()
+        if (mode != DataSourceMode.OBD_BLUETOOTH) btObd.close()
+        if (mode != DataSourceMode.OBD_WIFI) wifiObd.close()
     }
 
-    fun pairedBluetoothDevices(): List<Pair<String, String>> = obd.pairedDevices()
+    fun pairedBluetoothDevices(): List<Pair<String, String>> = btObd.pairedDevices()
 
     fun connectObd(address: String, name: String?) {
         DashPreferences.saveObdAddress(appContext, address, name)
@@ -76,15 +91,15 @@ class TelemetryRepository(context: Context) {
         worker?.execute {
             obdConnecting = true
             _state.value = _state.value.copy(
-                activeSource = "正在连接 OBD-II",
+                activeSource = "正在连接蓝牙 OBD-II",
                 sourceDetail = name ?: address,
                 connected = false,
             )
-            val ok = obd.connect(address)
+            val ok = btObd.connect(address)
             obdConnecting = false
             if (!ok) {
                 _state.value = _state.value.copy(
-                    activeSource = "OBD 连接失败",
+                    activeSource = "蓝牙 OBD 连接失败",
                     sourceDetail = "请确认 ${name ?: address} 已插好且车机蓝牙已配对",
                     connected = false,
                 )
@@ -92,9 +107,43 @@ class TelemetryRepository(context: Context) {
         }
     }
 
+    fun connectWifiObd(host: String, port: Int) {
+        DashPreferences.saveWifiObd(appContext, host, port)
+        setSourceMode(DataSourceMode.OBD_WIFI)
+        worker?.execute {
+            obdConnecting = true
+            _state.value = _state.value.copy(
+                activeSource = "正在连接 Wi-Fi OBD-II",
+                sourceDetail = "$host:$port",
+                connected = false,
+            )
+            val ok = wifiObd.connect(host, port)
+            obdConnecting = false
+            if (!ok) {
+                _state.value = _state.value.copy(
+                    activeSource = "Wi-Fi OBD 连接失败",
+                    sourceDetail = "请确认车机已连接 OBD Wi-Fi 并检查 $host:$port",
+                    connected = false,
+                )
+            }
+        }
+    }
+
+    fun toggleRecording() {
+        worker?.execute {
+            datalogger.toggle()
+            _state.value = _state.value.copy(
+                isRecording = datalogger.isRecording,
+                logSampleCount = datalogger.sampleCount,
+                lastLogFileName = datalogger.currentFileName,
+            )
+        }
+    }
+
     fun readDtcs() {
         worker?.execute {
-            val raw = obd.sendCommand("03", timeoutMs = 1200)
+            val transport = activeObdTransport() ?: return@execute
+            val raw = transport.sendCommand("03", timeoutMs = 1200)
             val codes = raw?.let(Elm327Parser::parseDtcs).orEmpty()
             _state.value = _state.value.copy(dtcCodes = codes)
         }
@@ -102,7 +151,8 @@ class TelemetryRepository(context: Context) {
 
     fun clearDtcs() {
         worker?.execute {
-            obd.sendCommand("04", timeoutMs = 1200)
+            val transport = activeObdTransport() ?: return@execute
+            transport.sendCommand("04", timeoutMs = 1200)
             _state.value = _state.value.copy(dtcCodes = emptyList())
         }
     }
@@ -118,59 +168,112 @@ class TelemetryRepository(context: Context) {
         )
     }
 
+    private fun activeObdTransport(): Elm327Transport? = when (sourceMode) {
+        DataSourceMode.OBD_BLUETOOTH -> btObd
+        DataSourceMode.OBD_WIFI -> wifiObd
+        else -> null
+    }
+
     private fun pollTick() {
-        val next = when (sourceMode) {
+        val rawNext = when (sourceMode) {
             DataSourceMode.AUTO_HEADUNIT -> pollHeadUnit()
-            DataSourceMode.OBD_BLUETOOTH -> pollObd()
+            DataSourceMode.OBD_BLUETOOTH -> pollBluetoothObd()
+            DataSourceMode.OBD_WIFI -> pollWifiObd()
             DataSourceMode.DEMO -> pollDemo()
         }
-        _state.value = withPeaksAndHistory(_state.value, next)
+        val withStats = withPeaksAndHistory(_state.value, rawNext)
+        val alertStatus = alerts.evaluate(
+            state = withStats,
+            speedAlertKmh = speedAlertThreshold,
+            shiftRpm = shiftRpmThreshold,
+            audioEnabled = audioAlertsEnabled && sourceMode != DataSourceMode.DEMO,
+        )
+        if (datalogger.isRecording) {
+            datalogger.record(withStats)
+        }
+        _state.value = withStats.copy(
+            activeWarning = alertStatus.bannerMessage,
+            isRecording = datalogger.isRecording,
+            logSampleCount = datalogger.sampleCount,
+            lastLogFileName = datalogger.currentFileName,
+        )
     }
 
     private fun pollHeadUnit(): TelemetryState {
         val prev = _state.value
-        val snap = ecarx.read()
+        val ecarxSnap = ecarx.read()
+        val vhalSnap = vhal.read()
         val gpsSpeed = gps.latestSpeedKmh()
-        val speed = snap.speedKmh ?: gpsSpeed ?: 0f
+
+        val speed = ecarxSnap.speedKmh ?: vhalSnap.speedKmh ?: gpsSpeed ?: 0f
+        val rpm = ecarxSnap.rpm ?: vhalSnap.rpm ?: 0
+        val gear = ecarxSnap.gear ?: vhalSnap.gear ?: if (speed > 2f) "D" else "P"
         val speedSource = when {
-            snap.speedKmh != null -> "ECARX 车速"
+            ecarxSnap.speedKmh != null -> "ECARX 车速"
+            vhalSnap.speedKmh != null -> "VHAL 车速"
             gpsSpeed != null -> "GNSS GPS 车速"
             else -> "等待车速信号"
         }
-        val detail = "${headUnit.displayLabel} | ${snap.diagnostic} | GPS=${if (gps.hasGpsProvider()) "可用" else "无"}"
+        val detail = "${headUnit.displayLabel} | ${ecarxSnap.diagnostic} | " +
+            "VHAL=${if (vhalSnap.available) "可用" else "无"} | GPS=${if (gps.hasGpsProvider()) "可用" else "无"}"
+
         return prev.copy(
             speedKmh = speed,
-            rpm = snap.rpm ?: 0,
-            gear = snap.gear ?: if (speed > 2f) "D" else "P",
-            ambientTempC = snap.ambientTempC,
-            batteryVolts = readAndroidVoltage(),
+            rpm = rpm,
+            gear = gear,
+            coolantTempC = ecarxSnap.coolantTempC ?: prev.coolantTempC,
+            ambientTempC = ecarxSnap.ambientTempC ?: vhalSnap.ambientTempC ?: prev.ambientTempC,
+            rangeKm = ecarxSnap.rangeKm ?: vhalSnap.rangeKm ?: prev.rangeKm,
+            odometerKm = ecarxSnap.odometerKm ?: vhalSnap.odometerKm ?: prev.odometerKm,
+            fuelPercent = ecarxSnap.fuelPercent ?: prev.fuelPercent,
+            acceleratorPercent = ecarxSnap.acceleratorPercent ?: prev.acceleratorPercent,
+            driveMode = ecarxSnap.driveMode ?: prev.driveMode,
+            tpms = ecarxSnap.tpms ?: prev.tpms,
+            isNightMode = ecarxSnap.isNightMode ?: prev.isNightMode,
             activeSource = speedSource,
             sourceDetail = detail,
-            connected = snap.available || gpsSpeed != null,
+            connected = ecarxSnap.available || vhalSnap.available || gpsSpeed != null,
         )
     }
 
-    private fun pollObd(): TelemetryState {
+    private fun pollBluetoothObd(): TelemetryState {
         val prev = _state.value
         if (obdConnecting) return prev
         val saved = DashPreferences.loadObdAddress(appContext)
-        if (obd.connectedAddress == null) {
+        if (btObd.endpointLabel == null) {
             val mac = saved.first
-            if (mac != null) {
-                connectObd(mac, saved.second)
-            }
+            if (mac != null) connectObd(mac, saved.second)
             return prev.copy(
-                activeSource = "未连接 OBD-II",
+                activeSource = "未连接蓝牙 OBD-II",
                 sourceDetail = "请在右上角设置中选择已配对的 ELM327 蓝牙适配器",
                 connected = false,
             )
         }
+        return pollObdWithHeadUnitOverlay(btObd, "蓝牙 OBD-II (${saved.second ?: btObd.endpointLabel})")
+    }
 
-        val rpm = obd.sendCommand("010C")?.let(Elm327Parser::parseRpm) ?: prev.rpm
-        val speed = obd.sendCommand("010D")?.let(Elm327Parser::parseSpeedKmh) ?: prev.speedKmh
-        val boost = obd.sendCommand("010B")?.let(Elm327Parser::parseBoostBar) ?: prev.boostBar
-        val throttle = obd.sendCommand("0111")?.let(Elm327Parser::parseThrottlePercent) ?: prev.throttlePercent
-        val ecarxGear = ecarx.read().gear
+    private fun pollWifiObd(): TelemetryState {
+        val prev = _state.value
+        if (obdConnecting) return prev
+        val (host, port) = DashPreferences.loadWifiObd(appContext)
+        if (wifiObd.endpointLabel == null) {
+            connectWifiObd(host, port)
+            return prev.copy(
+                activeSource = "未连接 Wi-Fi OBD-II",
+                sourceDetail = "正在尝试 $host:$port",
+                connected = false,
+            )
+        }
+        return pollObdWithHeadUnitOverlay(wifiObd, "Wi-Fi OBD-II ($host:$port)")
+    }
+
+    private fun pollObdWithHeadUnitOverlay(transport: Elm327Transport, label: String): TelemetryState {
+        val prev = _state.value
+        val rpm = transport.sendCommand("010C")?.let(Elm327Parser::parseRpm) ?: prev.rpm
+        val speed = transport.sendCommand("010D")?.let(Elm327Parser::parseSpeedKmh) ?: prev.speedKmh
+        val boost = transport.sendCommand("010B")?.let(Elm327Parser::parseBoostBar) ?: prev.boostBar
+        val throttle = transport.sendCommand("0111")?.let(Elm327Parser::parseThrottlePercent) ?: prev.throttlePercent
+        val ecarxSnap = ecarx.read()
 
         var coolant = prev.coolantTempC
         var oil = prev.oilTempC
@@ -179,27 +282,35 @@ class TelemetryRepository(context: Context) {
         var volts = prev.batteryVolts
 
         if (slowTick++ % 8 == 0) {
-            obd.sendCommand("0105")?.let(Elm327Parser::parseCoolantTempC)?.let { coolant = it }
-            obd.sendCommand("015C")?.let(Elm327Parser::parseOilTempC)?.let { oil = it }
-            obd.sendCommand("010F")?.let(Elm327Parser::parseIntakeTempC)?.let { intake = it }
-            obd.sendCommand("0104")?.let(Elm327Parser::parseEngineLoadPercent)?.let { load = it }
-            obd.sendCommand("0142")?.let(Elm327Parser::parseBatteryVolts)?.let { volts = it }
+            transport.sendCommand("0105")?.let(Elm327Parser::parseCoolantTempC)?.let { coolant = it }
+            transport.sendCommand("015C")?.let(Elm327Parser::parseOilTempC)?.let { oil = it }
+            transport.sendCommand("010F")?.let(Elm327Parser::parseIntakeTempC)?.let { intake = it }
+            transport.sendCommand("0104")?.let(Elm327Parser::parseEngineLoadPercent)?.let { load = it }
+            transport.sendCommand("0142")?.let(Elm327Parser::parseBatteryVolts)?.let { volts = it }
         }
 
         return prev.copy(
             speedKmh = speed,
             rpm = rpm,
-            gear = ecarxGear ?: if (speed > 2f) "D" else "P",
+            gear = ecarxSnap.gear ?: if (speed > 2f) "D" else "P",
             boostBar = boost,
-            coolantTempC = coolant,
+            coolantTempC = coolant ?: ecarxSnap.coolantTempC,
             oilTempC = oil,
             intakeTempC = intake,
             throttlePercent = throttle,
+            acceleratorPercent = ecarxSnap.acceleratorPercent ?: throttle,
             engineLoadPercent = load,
             batteryVolts = volts,
+            ambientTempC = ecarxSnap.ambientTempC ?: prev.ambientTempC,
+            rangeKm = ecarxSnap.rangeKm ?: prev.rangeKm,
+            odometerKm = ecarxSnap.odometerKm ?: prev.odometerKm,
+            fuelPercent = ecarxSnap.fuelPercent ?: prev.fuelPercent,
+            driveMode = ecarxSnap.driveMode ?: prev.driveMode,
+            tpms = ecarxSnap.tpms ?: prev.tpms,
+            isNightMode = ecarxSnap.isNightMode ?: prev.isNightMode,
             activeSource = "ELM327 OBD-II",
-            sourceDetail = "已连接 ${saved.second ?: obd.connectedAddress}",
-            connected = obd.connectedAddress != null,
+            sourceDetail = "$label | 原车TPMS=${if (ecarxSnap.tpms != null) "正常" else "未读到"}",
+            connected = transport.endpointLabel != null,
         )
     }
 
@@ -227,10 +338,14 @@ class TelemetryRepository(context: Context) {
             oilTempC = 96f,
             intakeTempC = 34f,
             throttlePercent = (12f + wave * 76f),
+            acceleratorPercent = (10f + wave * 78f),
             engineLoadPercent = (24f + wave * 64f),
             batteryVolts = 14.1f,
             ambientTempC = 22.5f,
             rangeKm = 468,
+            odometerKm = 12840,
+            fuelPercent = 68f,
+            driveMode = "赛道",
             tpms = TpmsReadings(2.4f, 2.4f, 2.3f, 2.3f),
             activeSource = "离线演示模式",
             sourceDetail = "${headUnit.displayLabel} | 模拟领克03 2.0T 工况",
@@ -270,11 +385,5 @@ class TelemetryRepository(context: Context) {
             boostHistory = boostHist,
             rpmHistory = rpmHist,
         )
-    }
-
-    private fun readAndroidVoltage(): Float? {
-        val bm = appContext.getSystemService(BatteryManager::class.java) ?: return null
-        val mv = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
-        return if (mv == Int.MIN_VALUE) null else null
     }
 }

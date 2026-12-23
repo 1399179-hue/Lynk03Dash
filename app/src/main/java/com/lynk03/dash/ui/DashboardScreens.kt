@@ -21,8 +21,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -58,10 +60,16 @@ fun DashboardRoot(
     shiftRpm: Int,
     redlineRpm: Int,
     speedAlertKmh: Int,
+    audioAlertsEnabled: Boolean,
+    wifiHost: String,
+    wifiPort: Int,
     pairedDevices: List<Pair<String, String>>,
     onThemeSelected: (DashThemeMode) -> Unit,
     onSourceSelected: (DataSourceMode) -> Unit,
     onConnectObd: (String, String?) -> Unit,
+    onConnectWifiObd: (String, Int) -> Unit,
+    onToggleRecording: () -> Unit,
+    onToggleAudioAlerts: (Boolean) -> Unit,
     onReadDtcs: () -> Unit,
     onClearDtcs: () -> Unit,
     onResetPeaks: () -> Unit,
@@ -83,6 +91,7 @@ fun DashboardRoot(
                 state = state,
                 themeMode = themeMode,
                 palette = palette,
+                onToggleRecording = onToggleRecording,
                 onCycleTheme = {
                     val entries = DashThemeMode.entries
                     onThemeSelected(entries[(entries.indexOf(themeMode) + 1) % entries.size])
@@ -92,6 +101,23 @@ fun DashboardRoot(
                     settingsOpen = true
                 },
             )
+            if (state.activeWarning != null) {
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(palette.danger.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                        .border(1.dp, palette.danger, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = state.activeWarning,
+                        color = palette.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
             Spacer(Modifier.height(10.dp))
             ShiftLightBar(
                 rpm = state.rpm,
@@ -133,11 +159,16 @@ fun DashboardRoot(
                 sourceMode = sourceMode,
                 shiftRpm = shiftRpm,
                 speedAlertKmh = speedAlertKmh,
+                audioAlertsEnabled = audioAlertsEnabled,
+                wifiHost = wifiHost,
+                wifiPort = wifiPort,
                 pairedDevices = pairedDevices,
                 palette = palette,
                 onThemeSelected = onThemeSelected,
                 onSourceSelected = onSourceSelected,
                 onConnectObd = onConnectObd,
+                onConnectWifiObd = onConnectWifiObd,
+                onToggleAudioAlerts = onToggleAudioAlerts,
                 onReadDtcs = onReadDtcs,
                 onClearDtcs = onClearDtcs,
                 onUpdateShiftRpm = onUpdateShiftRpm,
@@ -153,6 +184,7 @@ private fun TopCockpitBar(
     state: TelemetryState,
     themeMode: DashThemeMode,
     palette: DashPalette,
+    onToggleRecording: () -> Unit,
     onCycleTheme: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -164,7 +196,7 @@ private fun TopCockpitBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(
                 modifier = Modifier
                     .background(palette.surface, RoundedCornerShape(10.dp))
@@ -172,7 +204,10 @@ private fun TopCockpitBar(
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
                 Text(
-                    text = "LYNK & CO 03  •  CS11_A4",
+                    text = buildString {
+                        append("LYNK & CO 03  •  CS11_A4")
+                        state.driveMode?.let { append("  •  $it") }
+                    },
                     color = palette.textPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
@@ -205,6 +240,13 @@ private fun TopCockpitBar(
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
             )
+            OutlinedButton(onClick = onToggleRecording) {
+                Text(
+                    text = if (state.isRecording) "● 停止日志 (${state.logSampleCount})" else "录制 CSV",
+                    color = if (state.isRecording) palette.danger else palette.textPrimary,
+                    fontSize = 13.sp,
+                )
+            }
             OutlinedButton(onClick = onCycleTheme) {
                 Text("表盘：${themeMode.label}", color = palette.textPrimary, fontSize = 13.sp)
             }
@@ -228,7 +270,6 @@ private fun SportDashboardLayout(
     modifier: Modifier = Modifier,
 ) {
     Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-        // Left telemetry column
         Column(
             modifier = Modifier.weight(1f).fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -267,8 +308,8 @@ private fun SportDashboardLayout(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
                 MetricCard(
-                    title = "节气门开度",
-                    value = state.throttlePercent?.toInt()?.toString() ?: "--",
+                    title = "油门 / 节气门",
+                    value = (state.acceleratorPercent ?: state.throttlePercent)?.toInt()?.toString() ?: "--",
                     unit = "%",
                     palette = palette,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -276,7 +317,6 @@ private fun SportDashboardLayout(
             }
         }
 
-        // Center Hero Tachometer + Speedometer
         Box(
             modifier = Modifier
                 .weight(1.35f)
@@ -296,7 +336,6 @@ private fun SportDashboardLayout(
             )
         }
 
-        // Right column: TPMS + Sprint + Peaks
         Column(
             modifier = Modifier.weight(1f).fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -380,6 +419,7 @@ private fun MinimalDashboardLayout(
                 title = "环境温度 / 续航",
                 value = "${state.ambientTempC?.let { "%.1f".format(it) } ?: "--"}°C  |  ${state.rangeKm ?: "--"} km",
                 unit = "",
+                subtitle = state.odometerKm?.let { "总里程 $it km" },
                 palette = palette,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
@@ -403,14 +443,16 @@ private fun TrackTelemetryLayout(
             MetricCard("涡轮压力", state.boostBar?.let { "%.2f".format(it) } ?: "--", "bar", palette,
                 subtitle = state.maxBoostBar?.let { "峰值 ${"%.2f".format(it)} bar" }, modifier = Modifier.weight(1f).fillMaxHeight())
             MetricCard("发动机负载", state.engineLoadPercent?.toInt()?.toString() ?: "--", "%", palette,
-                subtitle = "节气门 ${state.throttlePercent?.toInt() ?: "--"}%", modifier = Modifier.weight(1f).fillMaxHeight())
+                subtitle = "油门 ${(state.acceleratorPercent ?: state.throttlePercent)?.toInt() ?: "--"}%",
+                modifier = Modifier.weight(1f).fillMaxHeight())
         }
         Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             MetricCard("冷却液水温", state.coolantTempC?.toInt()?.toString() ?: "--", "°C", palette,
                 modifier = Modifier.weight(1f).fillMaxHeight())
             MetricCard("机油温度", state.oilTempC?.toInt()?.toString() ?: "--", "°C", palette,
                 modifier = Modifier.weight(1f).fillMaxHeight())
-            MetricCard("进气温度", state.intakeTempC?.toInt()?.toString() ?: "--", "°C", palette,
+            MetricCard("进气 / 环境", "${state.intakeTempC?.toInt() ?: "--"} / ${state.ambientTempC?.toInt() ?: "--"}", "°C", palette,
+                subtitle = state.rangeKm?.let { "续航 $it km" },
                 modifier = Modifier.weight(1f).fillMaxHeight())
             MetricCard("电瓶 / 0-100", state.batteryVolts?.let { "%.1fV".format(it) } ?: "--",
                 state.zeroToHundredBestSec?.let { "最佳 ${"%.2f".format(it)}s" } ?: "",
@@ -428,17 +470,25 @@ private fun SettingsOverlay(
     sourceMode: DataSourceMode,
     shiftRpm: Int,
     speedAlertKmh: Int,
+    audioAlertsEnabled: Boolean,
+    wifiHost: String,
+    wifiPort: Int,
     pairedDevices: List<Pair<String, String>>,
     palette: DashPalette,
     onThemeSelected: (DashThemeMode) -> Unit,
     onSourceSelected: (DataSourceMode) -> Unit,
     onConnectObd: (String, String?) -> Unit,
+    onConnectWifiObd: (String, Int) -> Unit,
+    onToggleAudioAlerts: (Boolean) -> Unit,
     onReadDtcs: () -> Unit,
     onClearDtcs: () -> Unit,
     onUpdateShiftRpm: (Int) -> Unit,
     onUpdateSpeedAlert: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var hostInput by remember(wifiHost) { mutableStateOf(wifiHost) }
+    var portInput by remember(wifiPort) { mutableStateOf(wifiPort.toString()) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -448,7 +498,7 @@ private fun SettingsOverlay(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth(0.84f)
+                .fillMaxWidth(0.86f)
                 .fillMaxHeight(0.92f)
                 .background(palette.surface, RoundedCornerShape(22.dp))
                 .border(1.dp, palette.border, RoundedCornerShape(22.dp))
@@ -464,6 +514,10 @@ private fun SettingsOverlay(
             }
 
             Text("诊断状态：${state.sourceDetail}", color = palette.textMuted, fontSize = 13.sp)
+            if (state.lastLogFileName != null) {
+                Text("最近 CSV 日志：Documents/Lynk03Dash/${state.lastLogFileName} (${state.logSampleCount} 条)",
+                    color = palette.secondaryAccent, fontSize = 12.sp)
+            }
 
             Text("数据源模式", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -495,6 +549,11 @@ private fun SettingsOverlay(
                 }
             }
 
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Text("超速 / 高温蜂鸣警示音效", color = palette.textPrimary, fontSize = 15.sp)
+                Switch(checked = audioAlertsEnabled, onCheckedChange = onToggleAudioAlerts)
+            }
+
             Text("换挡提示灯阈值：$shiftRpm RPM", color = palette.textPrimary, fontSize = 15.sp)
             Slider(
                 value = shiftRpm.toFloat(),
@@ -511,7 +570,31 @@ private fun SettingsOverlay(
                 colors = SliderDefaults.colors(thumbColor = palette.secondaryAccent, activeTrackColor = palette.secondaryAccent),
             )
 
-            Text("已配对蓝牙设备（点击连接 ELM327 OBD-II）", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("Wi-Fi ELM327 TCP 连接（无线 CarPlay 占蓝牙时推荐）", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = hostInput,
+                    onValueChange = { hostInput = it },
+                    label = { Text("IP 地址") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1.4f),
+                )
+                OutlinedTextField(
+                    value = portInput,
+                    onValueChange = { portInput = it.filter(Char::isDigit) },
+                    label = { Text("端口") },
+                    singleLine = true,
+                    modifier = Modifier.weight(0.8f),
+                )
+                Button(
+                    onClick = { onConnectWifiObd(hostInput, portInput.toIntOrNull() ?: 35000) },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.secondaryAccent),
+                ) {
+                    Text("连接 Wi-Fi OBD", color = Color.Black, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            Text("已配对蓝牙设备（点击连接蓝牙 ELM327 OBD-II）", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             if (pairedDevices.isEmpty()) {
                 Text("未发现已配对蓝牙设备（请在车机系统蓝牙中先配对 ELM327，或授予定位/蓝牙权限）", color = palette.textMuted, fontSize = 13.sp)
             } else {

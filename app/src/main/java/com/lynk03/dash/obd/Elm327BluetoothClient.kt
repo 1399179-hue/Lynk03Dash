@@ -8,8 +8,6 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import java.io.Closeable
-import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
@@ -17,7 +15,7 @@ import java.util.UUID
 /**
  * Standard Bluetooth SPP client for ELM327 OBD-II adapters.
  */
-class Elm327BluetoothClient(context: Context) : Closeable {
+class Elm327BluetoothClient(context: Context) : Elm327Transport {
     private val appContext = context.applicationContext
     private val bluetoothManager = appContext.getSystemService(BluetoothManager::class.java)
     private val adapter: BluetoothAdapter? get() = bluetoothManager?.adapter
@@ -25,7 +23,9 @@ class Elm327BluetoothClient(context: Context) : Closeable {
     private var socket: BluetoothSocket? = null
     private var input: InputStream? = null
     private var output: OutputStream? = null
-    @Volatile var connectedAddress: String? = null
+
+    @Volatile
+    override var endpointLabel: String? = null
         private set
 
     fun hasBluetoothPermission(): Boolean = if (Build.VERSION.SDK_INT >= 31) {
@@ -57,8 +57,8 @@ class Elm327BluetoothClient(context: Context) : Closeable {
             socket = s
             input = s.inputStream
             output = s.outputStream
-            initializeAdapter()
-            connectedAddress = address
+            Elm327Session.initializeAdapter(this)
+            endpointLabel = address
             true
         } catch (_: Exception) {
             close()
@@ -66,45 +66,15 @@ class Elm327BluetoothClient(context: Context) : Closeable {
         }
     }
 
-    private fun initializeAdapter() {
-        sendCommand("ATZ", timeoutMs = 1500)
-        sendCommand("ATE0")
-        sendCommand("ATL0")
-        sendCommand("ATS0")
-        sendCommand("ATH0")
-        sendCommand("ATSP0")
-    }
-
     @Synchronized
-    fun sendCommand(command: String, timeoutMs: Long = 600): String? {
-        val out = output ?: return null
+    override fun sendCommand(command: String, timeoutMs: Long): String? {
         val inp = input ?: return null
-        return try {
-            while (inp.available() > 0) inp.read()
-            out.write("$command\r".toByteArray(Charsets.US_ASCII))
-            out.flush()
-            val sb = StringBuilder()
-            val deadline = System.currentTimeMillis() + timeoutMs
-            while (System.currentTimeMillis() < deadline) {
-                if (inp.available() > 0) {
-                    val ch = inp.read()
-                    if (ch < 0) break
-                    val c = ch.toChar()
-                    if (c == '>') break
-                    sb.append(c)
-                } else {
-                    Thread.sleep(8)
-                }
-            }
-            sb.toString()
-        } catch (_: IOException) {
-            close()
-            null
-        }
+        val out = output ?: return null
+        return Elm327Session.exchangeCommand(inp, out, command, timeoutMs, ::close)
     }
 
     override fun close() {
-        connectedAddress = null
+        endpointLabel = null
         runCatching { input?.close() }
         runCatching { output?.close() }
         runCatching { socket?.close() }
