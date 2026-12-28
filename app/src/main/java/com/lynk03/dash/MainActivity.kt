@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -23,7 +24,9 @@ import com.lynk03.dash.data.DataSourceMode
 import com.lynk03.dash.data.TelemetryRepository
 import com.lynk03.dash.obd.Elm327WifiClient
 import com.lynk03.dash.ui.DashboardRoot
+import com.lynk03.dash.ui.theme.paletteFor
 import com.lynk03.dash.vehicle.ClusterPresentationHelper
+import com.lynk03.dash.vehicle.HeadunitProbeLogger
 
 class MainActivity : ComponentActivity() {
     private lateinit var repository: TelemetryRepository
@@ -37,6 +40,8 @@ class MainActivity : ComponentActivity() {
     private var clusterProjectionStatus by mutableStateOf("未开启副屏投射")
     private var secondaryDisplays by mutableStateOf<List<ClusterPresentationHelper.DisplayInfo>>(emptyList())
     private var dimNaviStatus by mutableStateOf("检测中…")
+    private var probeReportPath by mutableStateOf<String?>(null)
+    private var probeExporting by mutableStateOf(false)
     private var wifiHost by mutableStateOf(Elm327WifiClient.DEFAULT_HOST)
     private var wifiPort by mutableIntStateOf(Elm327WifiClient.DEFAULT_PORT)
     private var pairedDevices by mutableStateOf<List<Pair<String, String>>>(emptyList())
@@ -52,7 +57,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        hideSystemBars()
+        keepStatusBarVisible(paletteFor(DashPreferences.loadTheme(this)).isLight)
 
         repository = TelemetryRepository(applicationContext)
         themeMode = DashPreferences.loadTheme(this)
@@ -64,6 +69,7 @@ class MainActivity : ComponentActivity() {
         clusterProjectionEnabled = DashPreferences.loadClusterProjection(this)
         secondaryDisplays = ClusterPresentationHelper.listSecondaryDisplays(this)
         dimNaviStatus = ClusterPresentationHelper.probeDimNaviStatus()
+        probeReportPath = HeadunitProbeLogger.lastReportPath
         val wifi = DashPreferences.loadWifiObd(this)
         wifiHost = wifi.first
         wifiPort = wifi.second
@@ -71,9 +77,19 @@ class MainActivity : ComponentActivity() {
         requestNeededPermissions()
         repository.start()
         pairedDevices = repository.pairedBluetoothDevices()
+        // Auto-run strictly read-only head-unit capability probe once in background.
+        HeadunitProbeLogger.runStartupProbeAsync(applicationContext) { saved ->
+            runOnUiThread { probeReportPath = saved }
+        }
 
         setContent {
             val telemetry by repository.state.collectAsState()
+            val palette = paletteFor(themeMode)
+            LaunchedEffect(themeMode) {
+                keepStatusBarVisible(palette.isLight)
+                @Suppress("DEPRECATION")
+                window.statusBarColor = palette.background.toArgb()
+            }
             LaunchedEffect(clusterProjectionEnabled, telemetry, themeMode) {
                 clusterProjectionStatus = ClusterPresentationHelper.update(
                     this@MainActivity,
@@ -94,6 +110,8 @@ class MainActivity : ComponentActivity() {
                 clusterProjectionStatus = clusterProjectionStatus,
                 secondaryDisplays = secondaryDisplays,
                 dimNaviStatus = dimNaviStatus,
+                probeReportPath = probeReportPath,
+                probeExporting = probeExporting,
                 wifiHost = wifiHost,
                 wifiPort = wifiPort,
                 pairedDevices = pairedDevices,
@@ -126,6 +144,17 @@ class MainActivity : ComponentActivity() {
                     DashPreferences.saveClusterProjection(this, enabled)
                     secondaryDisplays = ClusterPresentationHelper.listSecondaryDisplays(this)
                 },
+                onExportProbeReport = {
+                    if (!probeExporting) {
+                        probeExporting = true
+                        HeadunitProbeLogger.exportNowAsync(applicationContext) { saved ->
+                            runOnUiThread {
+                                probeReportPath = saved
+                                probeExporting = false
+                            }
+                        }
+                    }
+                },
                 onReadDtcs = repository::readDtcs,
                 onResetPeaks = repository::resetPeaks,
                 onUpdateShiftRpm = {
@@ -149,7 +178,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        hideSystemBars()
+        keepStatusBarVisible(paletteFor(themeMode).isLight)
     }
 
     override fun onDestroy() {
@@ -158,11 +187,11 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun hideSystemBars() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+    private fun keepStatusBarVisible(lightIcons: Boolean) {
+        WindowCompat.setDecorFitsSystemWindows(window, true)
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.systemBars())
+            show(WindowInsetsCompat.Type.statusBars())
+            isAppearanceLightStatusBars = lightIcons
         }
     }
 

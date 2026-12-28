@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -160,11 +161,9 @@ fun ClassicAnalogDial(
                     val lx = center.x + (labelRadius * cos(rad)).toFloat()
                     val ly = center.y + (labelRadius * sin(rad)).toFloat() + textPaint.textSize * 0.35f
                     textPaint.color = if (inRed) {
-                        android.graphics.Color.rgb(220, 38, 38)
-                    } else if (palette.isLight) {
-                        android.graphics.Color.rgb(15, 23, 42)
+                        palette.danger.toArgb()
                     } else {
-                        android.graphics.Color.rgb(248, 250, 252)
+                        palette.textPrimary.toArgb()
                     }
                     drawContext.canvas.nativeCanvas.drawText("$labelNum", lx, ly, textPaint)
                 }
@@ -174,8 +173,7 @@ fun ClassicAnalogDial(
             val subPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 textAlign = android.graphics.Paint.Align.CENTER
                 textSize = (faceRadius * 0.088f).coerceAtLeast(12f)
-                color = if (palette.isLight) android.graphics.Color.rgb(71, 85, 105)
-                else android.graphics.Color.rgb(148, 163, 184)
+                color = palette.textMuted.toArgb()
                 typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
             }
             drawContext.canvas.nativeCanvas.drawText(title, center.x, center.y - faceRadius * 0.25f, subPaint)
@@ -185,8 +183,7 @@ fun ClassicAnalogDial(
             val valPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 textAlign = android.graphics.Paint.Align.CENTER
                 textSize = (faceRadius * 0.19f).coerceAtLeast(22f)
-                color = if (palette.isLight) android.graphics.Color.rgb(15, 23, 42)
-                else android.graphics.Color.rgb(248, 250, 252)
+                color = palette.textPrimary.toArgb()
                 typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
             }
             drawContext.canvas.nativeCanvas.drawText(digitalText, center.x, center.y + faceRadius * 0.56f, valPaint)
@@ -225,6 +222,150 @@ fun ClassicAnalogDial(
             // Metallic center hub cap
             drawCircle(color = if (palette.isLight) Color(0xFF1E293B) else Color(0xFF0F172A), radius = radius * 0.088f, center = center)
             drawCircle(color = needleColor.copy(alpha = 0.85f), radius = radius * 0.042f, center = center)
+        }
+    }
+}
+
+/**
+ * Lexus LFA moving-ring tachometer homage: machined metallic outer bezel, concentric RPM halo
+ * that shifts bright crimson at high revs, giant digital speed, and crisp gear badge.
+ */
+@Composable
+fun LfaMovingRingGauge(
+    rpm: Int,
+    maxRpmScale: Int = 8000,
+    redlineRpm: Int = 6500,
+    speedKmh: Float,
+    gear: String,
+    speedAlertKmh: Int,
+    palette: DashPalette,
+    modifier: Modifier = Modifier,
+) {
+    val animatedRpm by animateFloatAsState(
+        targetValue = rpm.coerceIn(0, maxRpmScale).toFloat(),
+        animationSpec = tween(durationMillis = 90),
+        label = "lfa_rpm",
+    )
+    val highRev = rpm >= redlineRpm - 700
+    val ringColor = when {
+        rpm >= redlineRpm -> palette.danger
+        highRev -> palette.warning
+        else -> Color(0xFFE5E7EB)
+    }
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+            val d = minOf(size.width, size.height)
+            val r = d / 2f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val startAngle = 125f
+            val sweepTotal = 290f
+
+            // Machined outer titanium ring
+            drawCircle(
+                brush = Brush.sweepGradient(
+                    listOf(Color(0xFF2B3240), Color(0xFF8B95A5), Color(0xFF1E2430), Color(0xFF6B7280), Color(0xFF2B3240)),
+                    center = center,
+                ),
+                radius = r,
+                center = center,
+                style = Stroke(width = r * 0.075f),
+            )
+            // Deep dial backing
+            drawCircle(color = palette.dialFace, radius = r * 0.92f, center = center)
+
+            // Segmented RPM track
+            val trackRadius = r * 0.78f
+            val trackSize = Size(trackRadius * 2f, trackRadius * 2f)
+            val trackTopLeft = Offset(center.x - trackRadius, center.y - trackRadius)
+            drawArc(
+                color = palette.surfaceElevated,
+                startAngle = startAngle,
+                sweepAngle = sweepTotal,
+                useCenter = false,
+                topLeft = trackTopLeft,
+                size = trackSize,
+                style = Stroke(width = r * 0.11f, cap = StrokeCap.Butt),
+            )
+
+            // Active luminous RPM band
+            val frac = (animatedRpm / maxRpmScale).coerceIn(0f, 1f)
+            if (frac > 0.005f) {
+                drawArc(
+                    color = ringColor,
+                    startAngle = startAngle,
+                    sweepAngle = sweepTotal * frac,
+                    useCenter = false,
+                    topLeft = trackTopLeft,
+                    size = trackSize,
+                    style = Stroke(width = r * 0.11f, cap = StrokeCap.Butt),
+                )
+            }
+
+            // Sharp crimson redline tail band
+            val redFrac = (redlineRpm.toFloat() / maxRpmScale).coerceIn(0f, 1f)
+            drawArc(
+                color = palette.danger.copy(alpha = 0.75f),
+                startAngle = startAngle + sweepTotal * redFrac,
+                sweepAngle = sweepTotal * (1f - redFrac),
+                useCenter = false,
+                topLeft = Offset(center.x - r * 0.875f, center.y - r * 0.875f),
+                size = Size(r * 1.75f, r * 1.75f),
+                style = Stroke(width = r * 0.025f, cap = StrokeCap.Butt),
+            )
+
+            // Inner metallic ring frame
+            drawCircle(
+                color = if (highRev) palette.danger else Color(0xFF9CA3AF),
+                radius = r * 0.62f,
+                center = center,
+                style = Stroke(width = r * 0.022f),
+            )
+            // Fine needle tip indicator on the outer ring
+            val rad = Math.toRadians((startAngle + sweepTotal * frac).toDouble())
+            drawLine(
+                color = palette.needleColor,
+                start = Offset(center.x + (r * 0.66f * cos(rad)).toFloat(), center.y + (r * 0.66f * sin(rad)).toFloat()),
+                end = Offset(center.x + (r * 0.89f * cos(rad)).toFloat(), center.y + (r * 0.89f * sin(rad)).toFloat()),
+                strokeWidth = r * 0.032f,
+                cap = StrokeCap.Butt,
+            )
+        }
+
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = gear,
+                color = if (highRev) palette.danger else palette.secondaryAccent,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 3.sp,
+            )
+            Text(
+                text = "${speedKmh.toInt()}",
+                color = if (speedKmh >= speedAlertKmh) palette.danger else palette.textPrimary,
+                fontSize = 96.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontFamily = FontFamily.Monospace,
+                lineHeight = 96.sp,
+            )
+            Text(
+                text = "KM/H  •  $rpm RPM",
+                color = palette.textMuted,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.5.sp,
+            )
+        }
+    }
+}
+
+/** Optional BMW M tricolor accent stripe for `BMW_M_SPORT` theme. */
+@Composable
+fun AccentStripeBar(colors: List<Color>, modifier: Modifier = Modifier) {
+    if (colors.isEmpty()) return
+    Row(modifier = modifier.height(5.dp).fillMaxWidth()) {
+        colors.forEach { c ->
+            Box(modifier = Modifier.weight(1f).height(5.dp).background(c))
         }
     }
 }

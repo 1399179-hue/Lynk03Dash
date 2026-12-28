@@ -8,6 +8,7 @@ import com.lynk03.dash.obd.Elm327Transport
 import com.lynk03.dash.obd.Elm327WifiClient
 import com.lynk03.dash.vehicle.EcarxSensorReader
 import com.lynk03.dash.vehicle.GpsSpeedReader
+import com.lynk03.dash.vehicle.HeadunitProbeLogger
 import com.lynk03.dash.vehicle.LynkHeadUnit
 import com.lynk03.dash.vehicle.VhalVehicleReader
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,6 +79,7 @@ class TelemetryRepository(context: Context) {
     fun setSourceMode(mode: DataSourceMode) {
         sourceMode = mode
         DashPreferences.saveSource(appContext, mode)
+        HeadunitProbeLogger.record("sourceMode -> ${mode.name}")
         if (mode == DataSourceMode.AUTO_HEADUNIT) gps.start() else gps.stop()
         if (mode != DataSourceMode.OBD_BLUETOOTH) btObd.close()
         if (mode != DataSourceMode.OBD_WIFI) wifiObd.close()
@@ -182,6 +184,9 @@ class TelemetryRepository(context: Context) {
         )
         if (datalogger.isRecording) {
             datalogger.record(withStats)
+        }
+        if (rawNext.activeSource != _state.value.activeSource) {
+            HeadunitProbeLogger.record("activeSource=${rawNext.activeSource} detail=${rawNext.sourceDetail}")
         }
         _state.value = withStats.copy(
             activeWarning = alertStatus.bannerMessage,

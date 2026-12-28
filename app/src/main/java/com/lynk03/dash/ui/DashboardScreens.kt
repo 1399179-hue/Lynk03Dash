@@ -41,8 +41,10 @@ import androidx.compose.ui.unit.sp
 import com.lynk03.dash.data.DashThemeMode
 import com.lynk03.dash.data.DataSourceMode
 import com.lynk03.dash.data.TelemetryState
+import com.lynk03.dash.ui.components.AccentStripeBar
 import com.lynk03.dash.ui.components.BoostHistoryCard
 import com.lynk03.dash.ui.components.ClassicAnalogDial
+import com.lynk03.dash.ui.components.LfaMovingRingGauge
 import com.lynk03.dash.ui.components.MetricCard
 import com.lynk03.dash.ui.components.ShiftLightBar
 import com.lynk03.dash.ui.components.TachometerArc
@@ -67,6 +69,8 @@ fun DashboardRoot(
     clusterProjectionStatus: String,
     secondaryDisplays: List<ClusterPresentationHelper.DisplayInfo>,
     dimNaviStatus: String,
+    probeReportPath: String?,
+    probeExporting: Boolean,
     wifiHost: String,
     wifiPort: Int,
     pairedDevices: List<Pair<String, String>>,
@@ -77,6 +81,7 @@ fun DashboardRoot(
     onToggleRecording: () -> Unit,
     onToggleAudioAlerts: (Boolean) -> Unit,
     onToggleClusterProjection: (Boolean) -> Unit,
+    onExportProbeReport: () -> Unit,
     onReadDtcs: () -> Unit,
     onResetPeaks: () -> Unit,
     onUpdateShiftRpm: (Int) -> Unit,
@@ -125,6 +130,8 @@ fun DashboardRoot(
                 }
             }
             Spacer(Modifier.height(10.dp))
+            AccentStripeBar(colors = palette.stripeColors)
+            if (palette.stripeColors.isNotEmpty()) Spacer(Modifier.height(6.dp))
             ShiftLightBar(
                 rpm = state.rpm,
                 shiftRpm = shiftRpm,
@@ -134,7 +141,11 @@ fun DashboardRoot(
             Spacer(Modifier.height(14.dp))
 
             when (themeMode) {
-                DashThemeMode.PORSCHE_WHITE, DashThemeMode.WHITE_BLACK_CLASSIC -> PorscheClassicClusterLayout(
+                DashThemeMode.PORSCHE_WHITE,
+                DashThemeMode.BLACK_RED_CLASSIC,
+                DashThemeMode.WHITE_BLACK_CLASSIC,
+                DashThemeMode.BRITISH_RACING,
+                -> PorscheClassicClusterLayout(
                     state = state,
                     redlineRpm = redlineRpm,
                     speedAlertKmh = speedAlertKmh,
@@ -142,7 +153,7 @@ fun DashboardRoot(
                     onResetPeaks = onResetPeaks,
                     modifier = Modifier.weight(1f),
                 )
-                DashThemeMode.LYNK_SPORT -> SportDashboardLayout(
+                DashThemeMode.LEXUS_LFA -> LfaClusterLayout(
                     state = state,
                     redlineRpm = redlineRpm,
                     speedAlertKmh = speedAlertKmh,
@@ -150,15 +161,20 @@ fun DashboardRoot(
                     onResetPeaks = onResetPeaks,
                     modifier = Modifier.weight(1f),
                 )
-                DashThemeMode.NORDIC_MINIMAL -> MinimalDashboardLayout(
+                DashThemeMode.AUDI_VIRTUAL -> AudiVirtualCockpitLayout(
                     state = state,
                     redlineRpm = redlineRpm,
                     speedAlertKmh = speedAlertKmh,
                     palette = palette,
+                    onResetPeaks = onResetPeaks,
                     modifier = Modifier.weight(1f),
                 )
-                DashThemeMode.TRACK_TELEMETRY -> TrackTelemetryLayout(
+                DashThemeMode.LYNK_SPORT,
+                DashThemeMode.BMW_M_SPORT,
+                -> SportDashboardLayout(
                     state = state,
+                    redlineRpm = redlineRpm,
+                    speedAlertKmh = speedAlertKmh,
                     palette = palette,
                     onResetPeaks = onResetPeaks,
                     modifier = Modifier.weight(1f),
@@ -178,6 +194,8 @@ fun DashboardRoot(
                 clusterProjectionStatus = clusterProjectionStatus,
                 secondaryDisplays = secondaryDisplays,
                 dimNaviStatus = dimNaviStatus,
+                probeReportPath = probeReportPath,
+                probeExporting = probeExporting,
                 wifiHost = wifiHost,
                 wifiPort = wifiPort,
                 pairedDevices = pairedDevices,
@@ -188,6 +206,7 @@ fun DashboardRoot(
                 onConnectWifiObd = onConnectWifiObd,
                 onToggleAudioAlerts = onToggleAudioAlerts,
                 onToggleClusterProjection = onToggleClusterProjection,
+                onExportProbeReport = onExportProbeReport,
                 onReadDtcs = onReadDtcs,
                 onUpdateShiftRpm = onUpdateShiftRpm,
                 onUpdateSpeedAlert = onUpdateSpeedAlert,
@@ -408,6 +427,139 @@ private fun PorscheClassicClusterLayout(
     }
 }
 
+/** Lexus LFA moving-ring homage layout: prominent central tachometer halo flanked by clean telemetry cards. */
+@Composable
+private fun LfaClusterLayout(
+    state: TelemetryState,
+    redlineRpm: Int,
+    speedAlertKmh: Int,
+    palette: DashPalette,
+    onResetPeaks: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(modifier = Modifier.weight(0.95f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BoostHistoryCard(state.boostBar, state.maxBoostBar, state.boostHistory, palette, Modifier.fillMaxWidth())
+            MetricCard("冷却液水温", state.coolantTempC?.toInt()?.toString() ?: "--", "°C", palette, Modifier.weight(1f).fillMaxWidth())
+            MetricCard("机油温度", state.oilTempC?.toInt()?.toString() ?: "--", "°C", palette, Modifier.weight(1f).fillMaxWidth())
+        }
+        Box(
+            modifier = Modifier
+                .weight(1.5f)
+                .fillMaxHeight()
+                .background(palette.surface, RoundedCornerShape(28.dp))
+                .border(1.dp, palette.border, RoundedCornerShape(28.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            LfaMovingRingGauge(
+                rpm = state.rpm,
+                redlineRpm = redlineRpm,
+                speedKmh = state.speedKmh,
+                gear = state.gear,
+                speedAlertKmh = speedAlertKmh,
+                palette = palette,
+                modifier = Modifier.fillMaxSize().padding(6.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(0.95f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TpmsCard(state.tpms, palette, Modifier.fillMaxWidth())
+            MetricCard(
+                "0 - 100 km/h",
+                state.zeroToHundredSec?.let { "%.2f".format(it) } ?: "--",
+                "s",
+                palette,
+                subtitle = state.zeroToHundredBestSec?.let { "最佳 ${"%.2f".format(it)} s" } ?: "静止起步自动触发",
+                modifier = Modifier.weight(1f).fillMaxWidth().clickable { onResetPeaks() },
+            )
+            MetricCard("峰值极速 / 转速", "${state.maxSpeedKmh.toInt()} / ${state.maxRpm}", "km/h", palette, Modifier.weight(0.9f).fillMaxWidth())
+        }
+    }
+}
+
+/** Audi Virtual Cockpit inspired layout: compact corner dials + expansive central telemetry stage. */
+@Composable
+private fun AudiVirtualCockpitLayout(
+    state: TelemetryState,
+    redlineRpm: Int,
+    speedAlertKmh: Int,
+    palette: DashPalette,
+    onResetPeaks: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(modifier = Modifier.weight(0.9f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(
+                modifier = Modifier
+                    .weight(1.3f)
+                    .fillMaxWidth()
+                    .background(palette.surface, RoundedCornerShape(20.dp))
+                    .border(1.dp, palette.border, RoundedCornerShape(20.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                ClassicAnalogDial(
+                    value = state.rpm.toFloat(),
+                    maxValue = 8000f,
+                    redlineStart = redlineRpm.toFloat(),
+                    majorStep = 2000f,
+                    minorSubdivisions = 2,
+                    labelDivisor = 1000f,
+                    title = "RPM",
+                    unit = "×1000",
+                    digitalText = "${state.rpm}",
+                    palette = palette,
+                    modifier = Modifier.fillMaxSize().padding(4.dp),
+                )
+            }
+            MetricCard("水温 / 油温", "${state.coolantTempC?.toInt() ?: "--"} / ${state.oilTempC?.toInt() ?: "--"}", "°C", palette, Modifier.weight(0.7f).fillMaxWidth())
+        }
+
+        // Wide central stage
+        Column(
+            modifier = Modifier
+                .weight(1.7f)
+                .fillMaxHeight()
+                .background(palette.surface, RoundedCornerShape(24.dp))
+                .border(1.dp, palette.border, RoundedCornerShape(24.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("AUDI-STYLE VIRTUAL STAGE", color = palette.primaryAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Text("挡位 ${state.gear}", color = palette.secondaryAccent, fontSize = 18.sp, fontWeight = FontWeight.Black)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "${state.speedKmh.toInt()}",
+                    color = if (state.speedKmh >= speedAlertKmh) palette.danger else palette.textPrimary,
+                    fontSize = 108.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 108.sp,
+                )
+                Text("KM/H", color = palette.textMuted, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                MetricCard("涡轮压力", state.boostBar?.let { "%.2f".format(it) } ?: "--", "bar", palette, Modifier.weight(1f))
+                MetricCard("续航 / 电压", "${state.rangeKm ?: "--"}km / ${state.batteryVolts?.let { "%.1fV".format(it) } ?: "--"}", "", palette, Modifier.weight(1f))
+            }
+        }
+
+        Column(modifier = Modifier.weight(0.9f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            TpmsCard(state.tpms, palette, Modifier.fillMaxWidth())
+            BoostHistoryCard(state.boostBar, state.maxBoostBar, state.boostHistory, palette, Modifier.weight(1f).fillMaxWidth())
+            MetricCard(
+                "0 - 100 最佳",
+                state.zeroToHundredBestSec?.let { "%.2f".format(it) } ?: "--",
+                "s",
+                palette,
+                subtitle = "点击重置极值",
+                modifier = Modifier.fillMaxWidth().clickable { onResetPeaks() },
+            )
+        }
+    }
+}
+
 @Composable
 private fun SportDashboardLayout(
     state: TelemetryState,
@@ -623,6 +775,8 @@ private fun SettingsOverlay(
     clusterProjectionStatus: String,
     secondaryDisplays: List<ClusterPresentationHelper.DisplayInfo>,
     dimNaviStatus: String,
+    probeReportPath: String?,
+    probeExporting: Boolean,
     wifiHost: String,
     wifiPort: Int,
     pairedDevices: List<Pair<String, String>>,
@@ -633,6 +787,7 @@ private fun SettingsOverlay(
     onConnectWifiObd: (String, Int) -> Unit,
     onToggleAudioAlerts: (Boolean) -> Unit,
     onToggleClusterProjection: (Boolean) -> Unit,
+    onExportProbeReport: () -> Unit,
     onReadDtcs: () -> Unit,
     onUpdateShiftRpm: (Int) -> Unit,
     onUpdateSpeedAlert: (Int) -> Unit,
@@ -686,19 +841,59 @@ private fun SettingsOverlay(
                 }
             }
 
-            Text("表盘风格（默认推荐：保时捷白底红针 / 白底黑针）", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DashThemeMode.entries.forEach { mode ->
-                    val selected = mode == themeMode
-                    Button(
-                        onClick = { onThemeSelected(mode) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (selected) palette.primaryAccent else palette.surfaceElevated,
-                        ),
-                    ) {
-                        Text(mode.label, color = if (selected) palette.onPrimaryAccent else palette.textPrimary, fontSize = 13.sp)
+            Text("表盘风格（共 8 套社区最受欢迎风格，支持白底/黑底红针）", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DashThemeMode.entries.chunked(4).forEach { rowModes ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowModes.forEach { mode ->
+                            val selected = mode == themeMode
+                            Button(
+                                onClick = { onThemeSelected(mode) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (selected) palette.primaryAccent else palette.surfaceElevated,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(mode.label, color = if (selected) palette.onPrimaryAccent else palette.textPrimary, fontSize = 13.sp)
+                            }
+                        }
                     }
                 }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.surfaceElevated, RoundedCornerShape(12.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("车机硬件与参数接口探测日志（纯只读 · 零写入）", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = probeReportPath?.let { "最近保存：$it" } ?: "启动时自动探测并写入 Downloads/Lynk03Dash/",
+                            color = palette.textMuted,
+                            fontSize = 12.sp,
+                        )
+                    }
+                    Button(
+                        onClick = onExportProbeReport,
+                        enabled = !probeExporting,
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.primaryAccent),
+                    ) {
+                        Text(if (probeExporting) "导出中…" else "立即导出探测报告", color = palette.onPrimaryAccent, fontSize = 13.sp)
+                    }
+                }
+                Text(
+                    text = "自动记录：屏幕/副屏分辨率与DPI、GNSS定位速度能力、ECARX/VHAL传感器支持清单与读数、DimNaviService只读状态、车机固件与运行日志（绝不影响原车任何功能与显示）。",
+                    color = palette.textMuted,
+                    fontSize = 12.sp,
+                )
             }
 
             Column(
