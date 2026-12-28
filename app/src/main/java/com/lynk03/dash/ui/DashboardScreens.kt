@@ -440,8 +440,8 @@ private fun LfaClusterLayout(
     Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
         Column(modifier = Modifier.weight(0.95f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             BoostHistoryCard(state.boostBar, state.maxBoostBar, state.boostHistory, palette, Modifier.fillMaxWidth())
-            MetricCard("冷却液水温", state.coolantTempC?.toInt()?.toString() ?: "--", "°C", palette, Modifier.weight(1f).fillMaxWidth())
-            MetricCard("机油温度", state.oilTempC?.toInt()?.toString() ?: "--", "°C", palette, Modifier.weight(1f).fillMaxWidth())
+            MetricCard("冷却液水温", state.coolantTempC?.toInt()?.toString() ?: "--", "°C", palette, modifier = Modifier.weight(1f).fillMaxWidth())
+            MetricCard("机油温度", state.oilTempC?.toInt()?.toString() ?: "--", "°C", palette, modifier = Modifier.weight(1f).fillMaxWidth())
         }
         Box(
             modifier = Modifier
@@ -471,7 +471,7 @@ private fun LfaClusterLayout(
                 subtitle = state.zeroToHundredBestSec?.let { "最佳 ${"%.2f".format(it)} s" } ?: "静止起步自动触发",
                 modifier = Modifier.weight(1f).fillMaxWidth().clickable { onResetPeaks() },
             )
-            MetricCard("峰值极速 / 转速", "${state.maxSpeedKmh.toInt()} / ${state.maxRpm}", "km/h", palette, Modifier.weight(0.9f).fillMaxWidth())
+            MetricCard("峰值极速 / 转速", "${state.maxSpeedKmh.toInt()} / ${state.maxRpm}", "km/h", palette, modifier = Modifier.weight(0.9f).fillMaxWidth())
         }
     }
 }
@@ -510,7 +510,7 @@ private fun AudiVirtualCockpitLayout(
                     modifier = Modifier.fillMaxSize().padding(4.dp),
                 )
             }
-            MetricCard("水温 / 油温", "${state.coolantTempC?.toInt() ?: "--"} / ${state.oilTempC?.toInt() ?: "--"}", "°C", palette, Modifier.weight(0.7f).fillMaxWidth())
+            MetricCard("水温 / 油温", "${state.coolantTempC?.toInt() ?: "--"} / ${state.oilTempC?.toInt() ?: "--"}", "°C", palette, modifier = Modifier.weight(0.7f).fillMaxWidth())
         }
 
         // Wide central stage
@@ -540,8 +540,8 @@ private fun AudiVirtualCockpitLayout(
                 Text("KM/H", color = palette.textMuted, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MetricCard("涡轮压力", state.boostBar?.let { "%.2f".format(it) } ?: "--", "bar", palette, Modifier.weight(1f))
-                MetricCard("续航 / 电压", "${state.rangeKm ?: "--"}km / ${state.batteryVolts?.let { "%.1fV".format(it) } ?: "--"}", "", palette, Modifier.weight(1f))
+                MetricCard("涡轮压力", state.boostBar?.let { "%.2f".format(it) } ?: "--", "bar", palette, modifier = Modifier.weight(1f))
+                MetricCard("续航 / 电压", "${state.rangeKm ?: "--"}km / ${state.batteryVolts?.let { "%.1fV".format(it) } ?: "--"}", "", palette, modifier = Modifier.weight(1f))
             }
         }
 
