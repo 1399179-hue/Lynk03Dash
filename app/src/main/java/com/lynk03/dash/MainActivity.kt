@@ -8,6 +8,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,15 +23,20 @@ import com.lynk03.dash.data.DataSourceMode
 import com.lynk03.dash.data.TelemetryRepository
 import com.lynk03.dash.obd.Elm327WifiClient
 import com.lynk03.dash.ui.DashboardRoot
+import com.lynk03.dash.vehicle.ClusterPresentationHelper
 
 class MainActivity : ComponentActivity() {
     private lateinit var repository: TelemetryRepository
-    private var themeMode by mutableStateOf(DashThemeMode.LYNK_SPORT)
+    private var themeMode by mutableStateOf(DashThemeMode.PORSCHE_WHITE)
     private var sourceMode by mutableStateOf(DataSourceMode.AUTO_HEADUNIT)
     private var shiftRpm by mutableIntStateOf(5800)
     private var redlineRpm by mutableIntStateOf(6500)
     private var speedAlertKmh by mutableIntStateOf(120)
     private var audioAlertsEnabled by mutableStateOf(true)
+    private var clusterProjectionEnabled by mutableStateOf(false)
+    private var clusterProjectionStatus by mutableStateOf("未开启副屏投射")
+    private var secondaryDisplays by mutableStateOf<List<ClusterPresentationHelper.DisplayInfo>>(emptyList())
+    private var dimNaviStatus by mutableStateOf("检测中…")
     private var wifiHost by mutableStateOf(Elm327WifiClient.DEFAULT_HOST)
     private var wifiPort by mutableIntStateOf(Elm327WifiClient.DEFAULT_PORT)
     private var pairedDevices by mutableStateOf<List<Pair<String, String>>>(emptyList())
@@ -55,6 +61,9 @@ class MainActivity : ComponentActivity() {
         redlineRpm = DashPreferences.loadRedlineRpm(this)
         speedAlertKmh = DashPreferences.loadSpeedAlertKmh(this)
         audioAlertsEnabled = DashPreferences.loadAudioAlerts(this)
+        clusterProjectionEnabled = DashPreferences.loadClusterProjection(this)
+        secondaryDisplays = ClusterPresentationHelper.listSecondaryDisplays(this)
+        dimNaviStatus = ClusterPresentationHelper.probeDimNaviStatus()
         val wifi = DashPreferences.loadWifiObd(this)
         wifiHost = wifi.first
         wifiPort = wifi.second
@@ -65,6 +74,14 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val telemetry by repository.state.collectAsState()
+            LaunchedEffect(clusterProjectionEnabled, telemetry, themeMode) {
+                clusterProjectionStatus = ClusterPresentationHelper.update(
+                    this@MainActivity,
+                    clusterProjectionEnabled,
+                    telemetry,
+                    themeMode,
+                )
+            }
             DashboardRoot(
                 state = telemetry,
                 themeMode = themeMode,
@@ -73,6 +90,10 @@ class MainActivity : ComponentActivity() {
                 redlineRpm = redlineRpm,
                 speedAlertKmh = speedAlertKmh,
                 audioAlertsEnabled = audioAlertsEnabled,
+                clusterProjectionEnabled = clusterProjectionEnabled,
+                clusterProjectionStatus = clusterProjectionStatus,
+                secondaryDisplays = secondaryDisplays,
+                dimNaviStatus = dimNaviStatus,
                 wifiHost = wifiHost,
                 wifiPort = wifiPort,
                 pairedDevices = pairedDevices,
@@ -100,6 +121,11 @@ class MainActivity : ComponentActivity() {
                     repository.audioAlertsEnabled = enabled
                     DashPreferences.saveAudioAlerts(this, enabled)
                 },
+                onToggleClusterProjection = { enabled ->
+                    clusterProjectionEnabled = enabled
+                    DashPreferences.saveClusterProjection(this, enabled)
+                    secondaryDisplays = ClusterPresentationHelper.listSecondaryDisplays(this)
+                },
                 onReadDtcs = repository::readDtcs,
                 onResetPeaks = repository::resetPeaks,
                 onUpdateShiftRpm = {
@@ -114,6 +140,8 @@ class MainActivity : ComponentActivity() {
                 },
                 onRefreshDevices = {
                     pairedDevices = repository.pairedBluetoothDevices()
+                    secondaryDisplays = ClusterPresentationHelper.listSecondaryDisplays(this)
+                    dimNaviStatus = ClusterPresentationHelper.probeDimNaviStatus()
                 },
             )
         }
@@ -125,6 +153,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        ClusterPresentationHelper.dismiss()
         repository.stop()
         super.onDestroy()
     }

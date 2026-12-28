@@ -42,10 +42,12 @@ import com.lynk03.dash.data.DashThemeMode
 import com.lynk03.dash.data.DataSourceMode
 import com.lynk03.dash.data.TelemetryState
 import com.lynk03.dash.ui.components.BoostHistoryCard
+import com.lynk03.dash.ui.components.ClassicAnalogDial
 import com.lynk03.dash.ui.components.MetricCard
 import com.lynk03.dash.ui.components.ShiftLightBar
 import com.lynk03.dash.ui.components.TachometerArc
 import com.lynk03.dash.ui.components.TpmsCard
+import com.lynk03.dash.vehicle.ClusterPresentationHelper
 import com.lynk03.dash.ui.theme.DashPalette
 import com.lynk03.dash.ui.theme.paletteFor
 import java.text.SimpleDateFormat
@@ -61,6 +63,10 @@ fun DashboardRoot(
     redlineRpm: Int,
     speedAlertKmh: Int,
     audioAlertsEnabled: Boolean,
+    clusterProjectionEnabled: Boolean,
+    clusterProjectionStatus: String,
+    secondaryDisplays: List<ClusterPresentationHelper.DisplayInfo>,
+    dimNaviStatus: String,
     wifiHost: String,
     wifiPort: Int,
     pairedDevices: List<Pair<String, String>>,
@@ -70,6 +76,7 @@ fun DashboardRoot(
     onConnectWifiObd: (String, Int) -> Unit,
     onToggleRecording: () -> Unit,
     onToggleAudioAlerts: (Boolean) -> Unit,
+    onToggleClusterProjection: (Boolean) -> Unit,
     onReadDtcs: () -> Unit,
     onResetPeaks: () -> Unit,
     onUpdateShiftRpm: (Int) -> Unit,
@@ -127,6 +134,14 @@ fun DashboardRoot(
             Spacer(Modifier.height(14.dp))
 
             when (themeMode) {
+                DashThemeMode.PORSCHE_WHITE, DashThemeMode.WHITE_BLACK_CLASSIC -> PorscheClassicClusterLayout(
+                    state = state,
+                    redlineRpm = redlineRpm,
+                    speedAlertKmh = speedAlertKmh,
+                    palette = palette,
+                    onResetPeaks = onResetPeaks,
+                    modifier = Modifier.weight(1f),
+                )
                 DashThemeMode.LYNK_SPORT -> SportDashboardLayout(
                     state = state,
                     redlineRpm = redlineRpm,
@@ -159,6 +174,10 @@ fun DashboardRoot(
                 shiftRpm = shiftRpm,
                 speedAlertKmh = speedAlertKmh,
                 audioAlertsEnabled = audioAlertsEnabled,
+                clusterProjectionEnabled = clusterProjectionEnabled,
+                clusterProjectionStatus = clusterProjectionStatus,
+                secondaryDisplays = secondaryDisplays,
+                dimNaviStatus = dimNaviStatus,
                 wifiHost = wifiHost,
                 wifiPort = wifiPort,
                 pairedDevices = pairedDevices,
@@ -168,6 +187,7 @@ fun DashboardRoot(
                 onConnectObd = onConnectObd,
                 onConnectWifiObd = onConnectWifiObd,
                 onToggleAudioAlerts = onToggleAudioAlerts,
+                onToggleClusterProjection = onToggleClusterProjection,
                 onReadDtcs = onReadDtcs,
                 onUpdateShiftRpm = onUpdateShiftRpm,
                 onUpdateSpeedAlert = onUpdateSpeedAlert,
@@ -252,8 +272,138 @@ private fun TopCockpitBar(
                 onClick = onOpenSettings,
                 colors = ButtonDefaults.buttonColors(containerColor = palette.primaryAccent),
             ) {
-                Text("数据源 / 设置", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("数据源 / 设置", color = palette.onPrimaryAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
+        }
+    }
+}
+
+/**
+ * Classic Porsche-inspired dual analog dial layout (most popular style across 酷安 / 懂车帝 / GitHub):
+ * Left = Analog RPM tachometer, Right = Analog Speedometer, Center = Gear + Boost + Temps + TPMS.
+ */
+@Composable
+private fun PorscheClassicClusterLayout(
+    state: TelemetryState,
+    redlineRpm: Int,
+    speedAlertKmh: Int,
+    palette: DashPalette,
+    onResetPeaks: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        // Left classic analog tachometer (0..8 x1000 RPM)
+        Box(
+            modifier = Modifier
+                .weight(1.18f)
+                .fillMaxHeight()
+                .background(palette.surface, RoundedCornerShape(24.dp))
+                .border(1.dp, palette.border, RoundedCornerShape(24.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            ClassicAnalogDial(
+                value = state.rpm.toFloat(),
+                maxValue = 8000f,
+                redlineStart = redlineRpm.toFloat(),
+                majorStep = 1000f,
+                minorSubdivisions = 4,
+                labelDivisor = 1000f,
+                title = "RPM ×1000",
+                unit = "挡位 ${state.gear}",
+                digitalText = "${state.rpm}",
+                palette = palette,
+                modifier = Modifier.fillMaxSize().padding(4.dp),
+            )
+        }
+
+        // Center telemetry column
+        Column(
+            modifier = Modifier.weight(0.95f).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.surface, RoundedCornerShape(16.dp))
+                    .border(1.dp, palette.border, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text("当前挡位", color = palette.textMuted, fontSize = 12.sp)
+                    Text(
+                        text = state.gear,
+                        color = palette.needleColor,
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("实时车速", color = palette.textMuted, fontSize = 12.sp)
+                    Text(
+                        text = "${state.speedKmh.toInt()} km/h",
+                        color = if (state.speedKmh >= speedAlertKmh) palette.danger else palette.textPrimary,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
+            }
+            BoostHistoryCard(
+                boostBar = state.boostBar,
+                maxBoostBar = state.maxBoostBar,
+                history = state.boostHistory,
+                palette = palette,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard(
+                    title = "水温",
+                    value = state.coolantTempC?.toInt()?.toString() ?: "--",
+                    unit = "°C",
+                    palette = palette,
+                    accent = if ((state.coolantTempC ?: 0f) > 105f) palette.danger else palette.primaryAccent,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+                MetricCard(
+                    title = "油温",
+                    value = state.oilTempC?.toInt()?.toString() ?: "--",
+                    unit = "°C",
+                    palette = palette,
+                    accent = if ((state.oilTempC ?: 0f) > 118f) palette.danger else palette.warning,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+            }
+            TpmsCard(
+                tpms = state.tpms,
+                palette = palette,
+                modifier = Modifier.fillMaxWidth().clickable { onResetPeaks() },
+            )
+        }
+
+        // Right classic analog speedometer (0..260 km/h)
+        Box(
+            modifier = Modifier
+                .weight(1.18f)
+                .fillMaxHeight()
+                .background(palette.surface, RoundedCornerShape(24.dp))
+                .border(1.dp, palette.border, RoundedCornerShape(24.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            ClassicAnalogDial(
+                value = state.speedKmh,
+                maxValue = 260f,
+                redlineStart = speedAlertKmh.toFloat().coerceAtLeast(160f),
+                majorStep = 20f,
+                minorSubdivisions = 2,
+                labelDivisor = 1f,
+                title = "SPEED",
+                unit = "km/h",
+                digitalText = "${state.speedKmh.toInt()}",
+                palette = palette,
+                modifier = Modifier.fillMaxSize().padding(4.dp),
+            )
         }
     }
 }
@@ -469,6 +619,10 @@ private fun SettingsOverlay(
     shiftRpm: Int,
     speedAlertKmh: Int,
     audioAlertsEnabled: Boolean,
+    clusterProjectionEnabled: Boolean,
+    clusterProjectionStatus: String,
+    secondaryDisplays: List<ClusterPresentationHelper.DisplayInfo>,
+    dimNaviStatus: String,
     wifiHost: String,
     wifiPort: Int,
     pairedDevices: List<Pair<String, String>>,
@@ -478,6 +632,7 @@ private fun SettingsOverlay(
     onConnectObd: (String, String?) -> Unit,
     onConnectWifiObd: (String, Int) -> Unit,
     onToggleAudioAlerts: (Boolean) -> Unit,
+    onToggleClusterProjection: (Boolean) -> Unit,
     onReadDtcs: () -> Unit,
     onUpdateShiftRpm: (Int) -> Unit,
     onUpdateSpeedAlert: (Int) -> Unit,
@@ -506,7 +661,7 @@ private fun SettingsOverlay(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("领克03 开源车机仪表 · 本地免登录设置", color = palette.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = palette.primaryAccent)) {
-                    Text("关闭", color = Color.White)
+                    Text("关闭", color = palette.onPrimaryAccent)
                 }
             }
 
@@ -526,24 +681,52 @@ private fun SettingsOverlay(
                             containerColor = if (selected) palette.primaryAccent else palette.surfaceElevated,
                         ),
                     ) {
-                        Text(mode.label, color = palette.textPrimary, fontSize = 13.sp)
+                        Text(mode.label, color = if (selected) palette.onPrimaryAccent else palette.textPrimary, fontSize = 13.sp)
                     }
                 }
             }
 
-            Text("表盘风格", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("表盘风格（默认推荐：保时捷白底红针 / 白底黑针）", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DashThemeMode.entries.forEach { mode ->
                     val selected = mode == themeMode
                     Button(
                         onClick = { onThemeSelected(mode) },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (selected) palette.secondaryAccent else palette.surfaceElevated,
+                            containerColor = if (selected) palette.primaryAccent else palette.surfaceElevated,
                         ),
                     ) {
-                        Text(mode.label, color = if (selected) Color.Black else palette.textPrimary, fontSize = 13.sp)
+                        Text(mode.label, color = if (selected) palette.onPrimaryAccent else palette.textPrimary, fontSize = 13.sp)
                     }
                 }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.surfaceElevated, RoundedCornerShape(12.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("仪表 / 副屏投射（只读安全模式）", color = palette.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Switch(checked = clusterProjectionEnabled, onCheckedChange = onToggleClusterProjection)
+                }
+                Text("状态：$clusterProjectionStatus", color = palette.textMuted, fontSize = 12.sp)
+                Text("DimNaviService：$dimNaviStatus", color = palette.textMuted, fontSize = 12.sp)
+                Text(
+                    text = if (secondaryDisplays.isEmpty()) {
+                        "系统第二屏：当前未检测到车机开放的第二屏（领克 03 原厂仪表车速仍由原厂系统显示；若固件开放副屏即可自动镜像）。"
+                    } else {
+                        "检测到副屏：" + secondaryDisplays.joinToString("；") { "${it.name} (#${it.id}, ${it.width}x${it.height})" }
+                    },
+                    color = palette.textMuted,
+                    fontSize = 12.sp,
+                )
             }
 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
@@ -587,7 +770,7 @@ private fun SettingsOverlay(
                     onClick = { onConnectWifiObd(hostInput, portInput.toIntOrNull() ?: 35000) },
                     colors = ButtonDefaults.buttonColors(containerColor = palette.secondaryAccent),
                 ) {
-                    Text("连接 Wi-Fi OBD", color = Color.Black, fontWeight = FontWeight.SemiBold)
+                    Text("连接 Wi-Fi OBD", color = Color.White, fontWeight = FontWeight.SemiBold)
                 }
             }
 

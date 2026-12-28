@@ -4,8 +4,10 @@ import android.content.Context
 import com.lynk03.dash.obd.Elm327WifiClient
 
 enum class DashThemeMode(val label: String) {
+    PORSCHE_WHITE("白底红针"),
+    WHITE_BLACK_CLASSIC("白底黑针"),
     LYNK_SPORT("赛道红黑"),
-    NORDIC_MINIMAL("极简数字"),
+    NORDIC_MINIMAL("极简冷青"),
     TRACK_TELEMETRY("赛道遥测"),
 }
 
@@ -71,12 +73,13 @@ object DashPreferences {
     private const val KEY_REDLINE_RPM = "redline_rpm"
     private const val KEY_SPEED_LIMIT = "speed_limit_kmh"
     private const val KEY_AUDIO_ALERTS = "audio_alerts"
+    private const val KEY_CLUSTER_PROJECTION = "cluster_projection_enabled"
 
     fun loadTheme(context: Context): DashThemeMode =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_THEME, null)
             ?.let { runCatching { DashThemeMode.valueOf(it) }.getOrNull() }
-            ?: DashThemeMode.LYNK_SPORT
+            ?: DashThemeMode.PORSCHE_WHITE
 
     fun saveTheme(context: Context, mode: DashThemeMode) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -155,5 +158,14 @@ object DashPreferences {
     fun saveAudioAlerts(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_AUDIO_ALERTS, enabled).apply()
+    }
+
+    fun loadClusterProjection(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_CLUSTER_PROJECTION, false)
+
+    fun saveClusterProjection(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_CLUSTER_PROJECTION, enabled).apply()
     }
 }

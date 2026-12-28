@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,6 +37,197 @@ import com.lynk03.dash.data.TpmsReadings
 import com.lynk03.dash.ui.theme.DashPalette
 import kotlin.math.cos
 import kotlin.math.sin
+
+/**
+ * Classic motorsport analog circular dial (Porsche white-dial / red-needle & black-needle heritage).
+ * Renders outer metallic bezel, ceramic face, major/minor ticks, bold numerals, redline arc,
+ * tapered shadow needle, brushed center boss cap, and crisp digital readout below center.
+ */
+@Composable
+fun ClassicAnalogDial(
+    value: Float,
+    maxValue: Float,
+    redlineStart: Float?,
+    majorStep: Float,
+    minorSubdivisions: Int,
+    labelDivisor: Float = 1f,
+    title: String,
+    unit: String,
+    digitalText: String,
+    palette: DashPalette,
+    needleColor: Color = palette.needleColor,
+    modifier: Modifier = Modifier,
+) {
+    val animated by animateFloatAsState(
+        targetValue = value.coerceIn(0f, maxValue),
+        animationSpec = tween(durationMillis = 120),
+        label = "classic_dial_$title",
+    )
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+            val diameter = minOf(size.width, size.height)
+            val radius = diameter / 2f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val startAngle = 135f
+            val sweepTotal = 270f
+
+            // Outer brushed metallic bezel ring
+            drawCircle(
+                brush = Brush.linearGradient(
+                    colors = if (palette.isLight) {
+                        listOf(Color(0xFFD5DCE6), Color(0xFF94A3B8), Color(0xFFE2E8F0))
+                    } else {
+                        listOf(Color(0xFF334155), Color(0xFF1E293B), Color(0xFF475569))
+                    },
+                    start = Offset(center.x - radius, center.y - radius),
+                    end = Offset(center.x + radius, center.y + radius),
+                ),
+                radius = radius,
+                center = center,
+            )
+
+            // Ceramic dial face
+            val faceRadius = radius * 0.935f
+            drawCircle(color = palette.dialFace, radius = faceRadius, center = center)
+            // Subtle inner recessed ring
+            drawCircle(
+                color = palette.border.copy(alpha = 0.7f),
+                radius = faceRadius * 0.97f,
+                center = center,
+                style = Stroke(width = 2f),
+            )
+
+            // Redline zone band
+            if (redlineStart != null && redlineStart < maxValue) {
+                val redFrac = (redlineStart / maxValue).coerceIn(0f, 1f)
+                val arcInset = radius * 0.145f
+                val arcDiameter = (radius - arcInset) * 2f
+                drawArc(
+                    color = palette.danger,
+                    startAngle = startAngle + sweepTotal * redFrac,
+                    sweepAngle = sweepTotal * (1f - redFrac),
+                    useCenter = false,
+                    topLeft = Offset(center.x - arcDiameter / 2f, center.y - arcDiameter / 2f),
+                    size = Size(arcDiameter, arcDiameter),
+                    style = Stroke(width = radius * 0.055f, cap = StrokeCap.Butt),
+                )
+            }
+
+            // Minor and major tick marks + numerals
+            val majorCount = (maxValue / majorStep).toInt().coerceAtLeast(1)
+            val totalMinor = majorCount * minorSubdivisions
+            val tickOuter = faceRadius * 0.91f
+            val majorInner = faceRadius * 0.77f
+            val minorInner = faceRadius * 0.84f
+            val labelRadius = faceRadius * 0.63f
+
+            val textPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                textAlign = android.graphics.Paint.Align.CENTER
+                textSize = (faceRadius * 0.145f).coerceAtLeast(18f)
+                typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            }
+
+            for (i in 0..totalMinor) {
+                val frac = i.toFloat() / totalMinor
+                val v = frac * maxValue
+                val angleDeg = startAngle + sweepTotal * frac
+                val rad = Math.toRadians(angleDeg.toDouble())
+                val isMajor = i % minorSubdivisions == 0
+                val inRed = redlineStart != null && v >= redlineStart
+                val tickColor = when {
+                    inRed -> palette.danger
+                    isMajor -> palette.textPrimary
+                    else -> palette.textMuted.copy(alpha = 0.75f)
+                }
+                val rIn = if (isMajor) majorInner else minorInner
+                drawLine(
+                    color = tickColor,
+                    start = Offset(
+                        center.x + (rIn * cos(rad)).toFloat(),
+                        center.y + (rIn * sin(rad)).toFloat(),
+                    ),
+                    end = Offset(
+                        center.x + (tickOuter * cos(rad)).toFloat(),
+                        center.y + (tickOuter * sin(rad)).toFloat(),
+                    ),
+                    strokeWidth = if (isMajor) radius * 0.024f else radius * 0.011f,
+                    cap = StrokeCap.Butt,
+                )
+
+                if (isMajor) {
+                    val labelNum = (v / labelDivisor).toInt()
+                    val lx = center.x + (labelRadius * cos(rad)).toFloat()
+                    val ly = center.y + (labelRadius * sin(rad)).toFloat() + textPaint.textSize * 0.35f
+                    textPaint.color = if (inRed) {
+                        android.graphics.Color.rgb(220, 38, 38)
+                    } else if (palette.isLight) {
+                        android.graphics.Color.rgb(15, 23, 42)
+                    } else {
+                        android.graphics.Color.rgb(248, 250, 252)
+                    }
+                    drawContext.canvas.nativeCanvas.drawText("$labelNum", lx, ly, textPaint)
+                }
+            }
+
+            // Title & unit printed inside dial (classic cluster placement)
+            val subPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                textAlign = android.graphics.Paint.Align.CENTER
+                textSize = (faceRadius * 0.088f).coerceAtLeast(12f)
+                color = if (palette.isLight) android.graphics.Color.rgb(71, 85, 105)
+                else android.graphics.Color.rgb(148, 163, 184)
+                typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            }
+            drawContext.canvas.nativeCanvas.drawText(title, center.x, center.y - faceRadius * 0.25f, subPaint)
+            drawContext.canvas.nativeCanvas.drawText(unit, center.x, center.y + faceRadius * 0.34f, subPaint)
+
+            // Digital readout at 6 o'clock inside the dial
+            val valPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                textAlign = android.graphics.Paint.Align.CENTER
+                textSize = (faceRadius * 0.19f).coerceAtLeast(22f)
+                color = if (palette.isLight) android.graphics.Color.rgb(15, 23, 42)
+                else android.graphics.Color.rgb(248, 250, 252)
+                typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+            }
+            drawContext.canvas.nativeCanvas.drawText(digitalText, center.x, center.y + faceRadius * 0.56f, valPaint)
+
+            // Tapered analog needle with subtle drop shadow
+            val needleAngle = startAngle + sweepTotal * (animated / maxValue).coerceIn(0f, 1f)
+            val nRad = Math.toRadians(needleAngle.toDouble())
+            val perpRad = nRad + Math.PI / 2.0
+            val tipLen = faceRadius * 0.80f
+            val tailLen = faceRadius * 0.19f
+            val halfBase = radius * 0.028f
+            val halfTip = radius * 0.007f
+
+            fun needlePath(ox: Float, oy: Float): Path = Path().apply {
+                val tipX = center.x + ox + (tipLen * cos(nRad)).toFloat()
+                val tipY = center.y + oy + (tipLen * sin(nRad)).toFloat()
+                val tailX = center.x + ox - (tailLen * cos(nRad)).toFloat()
+                val tailY = center.y + oy - (tailLen * sin(nRad)).toFloat()
+                val px = cos(perpRad).toFloat()
+                val py = sin(perpRad).toFloat()
+                moveTo(tailX + px * halfBase, tailY + py * halfBase)
+                lineTo(tipX + px * halfTip, tipY + py * halfTip)
+                lineTo(tipX - px * halfTip, tipY - py * halfTip)
+                lineTo(tailX - px * halfBase, tailY - py * halfBase)
+                close()
+            }
+
+            // Shadow
+            drawPath(
+                path = needlePath(ox = 3f, oy = 5f),
+                color = Color.Black.copy(alpha = if (palette.isLight) 0.22f else 0.45f),
+            )
+            // Main needle
+            drawPath(path = needlePath(ox = 0f, oy = 0f), color = needleColor)
+
+            // Metallic center hub cap
+            drawCircle(color = if (palette.isLight) Color(0xFF1E293B) else Color(0xFF0F172A), radius = radius * 0.088f, center = center)
+            drawCircle(color = needleColor.copy(alpha = 0.85f), radius = radius * 0.042f, center = center)
+        }
+    }
+}
 
 @Composable
 fun ShiftLightBar(
