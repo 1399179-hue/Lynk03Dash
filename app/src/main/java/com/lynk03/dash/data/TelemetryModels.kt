@@ -5,13 +5,8 @@ import com.lynk03.dash.obd.Elm327WifiClient
 
 enum class DashThemeMode(val label: String) {
     PORSCHE_WHITE("白底红针"),
-    BLACK_RED_CLASSIC("黑底红针"),
     WHITE_BLACK_CLASSIC("白底黑针"),
-    LYNK_SPORT("领克赛道"),
-    LEXUS_LFA("LFA 机械环"),
-    AUDI_VIRTUAL("奥迪座舱"),
-    BMW_M_SPORT("宝马 M 风格"),
-    BRITISH_RACING("英伦竞速绿"),
+    WHITE_BLUE_SPORT("冰白蓝针"),
 }
 
 enum class DataSourceMode(val label: String) {

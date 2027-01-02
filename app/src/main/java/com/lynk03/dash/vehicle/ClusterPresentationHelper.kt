@@ -118,8 +118,7 @@ private class SpeedClusterPresentation(
 
 private class ClusterGaugeView(context: Context) : View(context) {
     private var state = TelemetryState()
-    private var lightStyle = true
-    private var redNeedle = true
+    private var needleColor = 0xFFDC2626.toInt()
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -135,8 +134,11 @@ private class ClusterGaugeView(context: Context) : View(context) {
 
     fun update(next: TelemetryState, themeMode: DashThemeMode) {
         state = next
-        lightStyle = themeMode == DashThemeMode.PORSCHE_WHITE || themeMode == DashThemeMode.WHITE_BLACK_CLASSIC
-        redNeedle = themeMode != DashThemeMode.WHITE_BLACK_CLASSIC
+        needleColor = when (themeMode) {
+            DashThemeMode.PORSCHE_WHITE -> 0xFFDC2626.toInt()
+            DashThemeMode.WHITE_BLACK_CLASSIC -> 0xFF0F172A.toInt()
+            DashThemeMode.WHITE_BLUE_SPORT -> 0xFF0369A1.toInt()
+        }
         invalidate()
     }
 
@@ -144,11 +146,11 @@ private class ClusterGaugeView(context: Context) : View(context) {
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
-        val bg = if (lightStyle) 0xFFF3F5F8.toInt() else 0xFF07090E.toInt()
-        val fg = if (lightStyle) 0xFF0F172A.toInt() else 0xFFF8FAFC.toInt()
-        val muted = if (lightStyle) 0xFF475569.toInt() else 0xFF94A3B8.toInt()
-        val track = if (lightStyle) 0xFFCBD5E1.toInt() else 0xFF1E293B.toInt()
-        val needle = if (redNeedle) 0xFFDC2626.toInt() else 0xFF0F172A.toInt()
+        val bg = 0xFFF3F6FA.toInt()
+        val fg = 0xFF0F172A.toInt()
+        val muted = 0xFF475569.toInt()
+        val track = 0xFFCBD5E1.toInt()
+        val needle = needleColor
 
         bgPaint.color = bg
         canvas.drawRect(0f, 0f, w, h, bgPaint)
