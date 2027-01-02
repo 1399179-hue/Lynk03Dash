@@ -1,5 +1,7 @@
 package com.lynk03.dash.ui.components
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -830,7 +832,7 @@ fun GnssCompassCard(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Canvas(modifier = Modifier.width(86.dp).height(86.dp)) {
+        Canvas(modifier = Modifier.size(86.dp)) {
             val r = minOf(size.width, size.height) / 2f
             val center = Offset(size.width / 2f, size.height / 2f)
             drawCircle(color = palette.surfaceElevated, radius = r, center = center)
