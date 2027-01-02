@@ -13,8 +13,8 @@ android {
         applicationId = "com.lynk03.dash"
         minSdk = 28
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     // Sign release builds from the environment (CI supplies RELEASE_KEYSTORE_* secrets).

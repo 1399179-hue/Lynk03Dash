@@ -15,7 +15,8 @@ enum class DashThemeMode(val label: String) {
 }
 
 enum class DataSourceMode(val label: String) {
-    AUTO_HEADUNIT("自动（车机原生 + GPS）"),
+    GNSS_GPS("GNSS 卫星遥测（默认）"),
+    AUTO_HEADUNIT("车机原生 + GNSS"),
     OBD_BLUETOOTH("蓝牙 OBD-II (ELM327)"),
     OBD_WIFI("Wi-Fi OBD-II (TCP)"),
     DEMO("离线演示模式"),
@@ -31,7 +32,7 @@ data class TpmsReadings(
 data class TelemetryState(
     val speedKmh: Float = 0f,
     val rpm: Int = 0,
-    val gear: String = "P",
+    val gear: String = "待命",
     val boostBar: Float? = null,
     val coolantTempC: Float? = null,
     val oilTempC: Float? = null,
@@ -46,6 +47,19 @@ data class TelemetryState(
     val fuelPercent: Float? = null,
     val driveMode: String? = null,
     val tpms: TpmsReadings = TpmsReadings(),
+    val headingDeg: Float? = null,
+    val altitudeMeters: Double? = null,
+    val accuracyMeters: Float? = null,
+    val satellitesUsed: Int? = null,
+    val satellitesTotal: Int? = null,
+    val gnssHasFix: Boolean = false,
+    val tripDistanceKm: Float = 0f,
+    val tripMovingSec: Long = 0L,
+    val avgSpeedKmh: Float = 0f,
+    val speedHistory: List<Float> = emptyList(),
+    val zeroToSixtySec: Float? = null,
+    val zeroToSixtyBestSec: Float? = null,
+    val hasObdEngineData: Boolean = false,
     val activeSource: String = "初始化中",
     val sourceDetail: String = "",
     val connected: Boolean = false,
@@ -62,12 +76,17 @@ data class TelemetryState(
     val isRecording: Boolean = false,
     val logSampleCount: Int = 0,
     val lastLogFileName: String? = null,
-)
+) {
+    val hasTpmsPressure: Boolean
+        get() = tpms.frontLeftBar != null || tpms.frontRightBar != null ||
+            tpms.rearLeftBar != null || tpms.rearRightBar != null
+}
 
 object DashPreferences {
     private const val PREFS = "lynk03_dash_prefs"
     private const val KEY_THEME = "theme_mode"
     private const val KEY_SOURCE = "source_mode"
+    private const val KEY_SOURCE_V2 = "source_mode_v2"
     private const val KEY_OBD_MAC = "obd_mac"
     private const val KEY_OBD_NAME = "obd_name"
     private const val KEY_WIFI_HOST = "wifi_obd_host"
@@ -91,13 +110,13 @@ object DashPreferences {
 
     fun loadSource(context: Context): DataSourceMode =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_SOURCE, null)
+            .getString(KEY_SOURCE_V2, null)
             ?.let { runCatching { DataSourceMode.valueOf(it) }.getOrNull() }
-            ?: DataSourceMode.AUTO_HEADUNIT
+            ?: DataSourceMode.GNSS_GPS
 
     fun saveSource(context: Context, mode: DataSourceMode) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_SOURCE, mode.name).apply()
+            .edit().putString(KEY_SOURCE_V2, mode.name).apply()
     }
 
     fun loadObdAddress(context: Context): Pair<String?, String?> {

@@ -162,11 +162,15 @@ private class ClusterGaugeView(context: Context) : View(context) {
         ringPaint.color = track
         canvas.drawArc(arcRect, 140f, 260f, false, ringPaint)
 
-        val rpmFrac = (state.rpm / 8000f).coerceIn(0f, 1f)
-        ringPaint.color = if (state.rpm >= 6000) 0xFFDC2626.toInt() else needle
-        canvas.drawArc(arcRect, 140f, 260f * rpmFrac, false, ringPaint)
+        val progressFrac = if (state.hasObdEngineData) {
+            (state.rpm / 8000f).coerceIn(0f, 1f)
+        } else {
+            (state.speedKmh / 240f).coerceIn(0f, 1f)
+        }
+        ringPaint.color = if (state.hasObdEngineData && state.rpm >= 6000) 0xFFDC2626.toInt() else needle
+        canvas.drawArc(arcRect, 140f, 260f * progressFrac, false, ringPaint)
 
-        val angle = Math.toRadians((140f + 260f * rpmFrac).toDouble())
+        val angle = Math.toRadians((140f + 260f * progressFrac).toDouble())
         needlePaint.color = needle
         needlePaint.strokeWidth = d * 0.025f
         canvas.drawLine(
@@ -187,7 +191,12 @@ private class ClusterGaugeView(context: Context) : View(context) {
 
         textPaint.color = muted
         textPaint.textSize = d * 0.075f
-        val boostStr = state.boostBar?.let { " • %.2f bar".format(it) }.orEmpty()
-        canvas.drawText("km/h • ${state.rpm} RPM$boostStr", cx, cy + d * 0.25f, textPaint)
+        val footer = if (state.hasObdEngineData) {
+            val boostStr = state.boostBar?.let { " • %.2f bar".format(it) }.orEmpty()
+            "km/h • ${state.rpm} RPM$boostStr"
+        } else {
+            "km/h • 最高 ${state.maxSpeedKmh.toInt()} • 行程 %.1fkm".format(state.tripDistanceKm)
+        }
+        canvas.drawText(footer, cx, cy + d * 0.25f, textPaint)
     }
 }

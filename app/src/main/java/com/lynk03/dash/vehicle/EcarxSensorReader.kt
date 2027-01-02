@@ -21,6 +21,7 @@ class EcarxSensorReader(context: Context) {
     private var speedSupported: Boolean? = null
     private var ipkSpeedSupported: Boolean? = null
     private var rpmSupported: Boolean? = null
+    @Volatile private var permissionDenied = false
     private var lastError: String? = null
 
     data class Snapshot(
@@ -49,9 +50,12 @@ class EcarxSensorReader(context: Context) {
         if (!isPresent()) {
             return Snapshot(available = false, diagnostic = "ECARX AdaptAPI 不存在")
         }
+        if (permissionDenied) {
+            return Snapshot(available = false, diagnostic = "ECARX 传感器需系统签名，已切换 GNSS")
+        }
         val manager = ensureSensorManager() ?: return Snapshot(
             available = false,
-            diagnostic = "ECARX Car.create 未就绪 (${lastError ?: "等待重连"})",
+            diagnostic = if (permissionDenied) "ECARX 传感器需系统签名，已切换 GNSS" else "ECARX Car.create 未就绪 (${lastError ?: "等待重连"})",
         )
         val gear = readEvent(manager, SENSOR_TYPE_GEAR)?.let(::decodeGear)
         val ipkSpeed = if (isSupported(manager, SENSOR_TYPE_CAR_SPEED_FROM_IPK, ipkSpeedSupported) { ipkSpeedSupported = it }) {
@@ -108,6 +112,7 @@ class EcarxSensorReader(context: Context) {
     }
 
     private fun ensureSensorManager(): Any? {
+        if (permissionDenied) return null
         sensorManager?.let { return it }
         val now = SystemClock.elapsedRealtime()
         if (lastCarAttemptMs != 0L && now - lastCarAttemptMs < RETRY_INTERVAL_MS) return null
@@ -123,8 +128,9 @@ class EcarxSensorReader(context: Context) {
         }.onSuccess {
             sensorManager = it
             lastError = null
-        }.onFailure {
-            lastError = (it.cause ?: it).javaClass.simpleName
+        }.onFailure { error ->
+            lastError = (error.cause ?: error).javaClass.simpleName
+            if (isPermissionFailure(error)) permissionDenied = true
         }.getOrNull()
     }
 
@@ -290,6 +296,16 @@ class EcarxSensorReader(context: Context) {
         internal fun normalizeFuelPercent(raw: Float): Float? {
             if (!raw.isFinite() || raw <= 0f) return null
             return if (raw <= 100f) raw else (raw / 1000f).takeIf { it in 1f..100f }
+        }
+
+        internal fun isPermissionFailure(error: Throwable): Boolean {
+            var current: Throwable? = error
+            var depth = 0
+            while (current != null && depth++ < 8) {
+                if (current is SecurityException) return true
+                current = current.cause
+            }
+            return false
         }
     }
 }

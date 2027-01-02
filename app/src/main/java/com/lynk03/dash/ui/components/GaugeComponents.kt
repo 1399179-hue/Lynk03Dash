@@ -240,16 +240,20 @@ fun LfaMovingRingGauge(
     speedAlertKmh: Int,
     palette: DashPalette,
     modifier: Modifier = Modifier,
+    primaryValue: Float = rpm.toFloat(),
+    primaryMax: Float = maxRpmScale.toFloat(),
+    primaryAlertStart: Float = redlineRpm.toFloat(),
+    footerLabel: String = "KM/H  •  $rpm RPM",
 ) {
-    val animatedRpm by animateFloatAsState(
-        targetValue = rpm.coerceIn(0, maxRpmScale).toFloat(),
+    val animatedPrimary by animateFloatAsState(
+        targetValue = primaryValue.coerceIn(0f, primaryMax),
         animationSpec = tween(durationMillis = 90),
-        label = "lfa_rpm",
+        label = "lfa_primary",
     )
-    val highRev = rpm >= redlineRpm - 700
+    val highAlert = primaryValue >= primaryAlertStart * 0.88f
     val ringColor = when {
-        rpm >= redlineRpm -> palette.danger
-        highRev -> palette.warning
+        primaryValue >= primaryAlertStart -> palette.danger
+        highAlert -> palette.warning
         else -> Color(0xFFE5E7EB)
     }
 
@@ -274,7 +278,7 @@ fun LfaMovingRingGauge(
             // Deep dial backing
             drawCircle(color = palette.dialFace, radius = r * 0.92f, center = center)
 
-            // Segmented RPM track
+            // Segmented track
             val trackRadius = r * 0.78f
             val trackSize = Size(trackRadius * 2f, trackRadius * 2f)
             val trackTopLeft = Offset(center.x - trackRadius, center.y - trackRadius)
@@ -288,8 +292,8 @@ fun LfaMovingRingGauge(
                 style = Stroke(width = r * 0.11f, cap = StrokeCap.Butt),
             )
 
-            // Active luminous RPM band
-            val frac = (animatedRpm / maxRpmScale).coerceIn(0f, 1f)
+            // Active luminous band
+            val frac = (animatedPrimary / primaryMax.coerceAtLeast(1f)).coerceIn(0f, 1f)
             if (frac > 0.005f) {
                 drawArc(
                     color = ringColor,
@@ -302,8 +306,8 @@ fun LfaMovingRingGauge(
                 )
             }
 
-            // Sharp crimson redline tail band
-            val redFrac = (redlineRpm.toFloat() / maxRpmScale).coerceIn(0f, 1f)
+            // Sharp crimson redline / alert tail band
+            val redFrac = (primaryAlertStart / primaryMax.coerceAtLeast(1f)).coerceIn(0f, 1f)
             drawArc(
                 color = palette.danger.copy(alpha = 0.75f),
                 startAngle = startAngle + sweepTotal * redFrac,
@@ -316,7 +320,7 @@ fun LfaMovingRingGauge(
 
             // Inner metallic ring frame
             drawCircle(
-                color = if (highRev) palette.danger else Color(0xFF9CA3AF),
+                color = if (highAlert) palette.danger else Color(0xFF9CA3AF),
                 radius = r * 0.62f,
                 center = center,
                 style = Stroke(width = r * 0.022f),
@@ -335,7 +339,7 @@ fun LfaMovingRingGauge(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = gear,
-                color = if (highRev) palette.danger else palette.secondaryAccent,
+                color = if (highAlert) palette.danger else palette.secondaryAccent,
                 fontSize = 30.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = 3.sp,
@@ -349,11 +353,200 @@ fun LfaMovingRingGauge(
                 lineHeight = 96.sp,
             )
             Text(
-                text = "KM/H  •  $rpm RPM",
+                text = footerLabel,
                 color = palette.textMuted,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.5.sp,
+            )
+        }
+    }
+}
+
+/**
+ * Calibrated analog dial where numerals sit at 0.74 R (clear of both outer ticks and needle tip
+ * at 0.64 R), preventing zero/needle overlap and mid-arc crowding observed on 260 km/h dials.
+ */
+@Composable
+fun PrecisionAnalogDial(
+    value: Float,
+    maxValue: Float,
+    redlineStart: Float,
+    majorStep: Float,
+    minorSubdivisions: Int,
+    labelDivisor: Float,
+    title: String,
+    unit: String,
+    digitalText: String,
+    palette: DashPalette,
+    modifier: Modifier = Modifier,
+) {
+    val clamped = value.coerceIn(0f, maxValue)
+    val animatedVal by animateFloatAsState(
+        targetValue = clamped,
+        animationSpec = tween(durationMillis = 120),
+        label = "precision_dial",
+    )
+    val textColorArgb = android.graphics.Color.argb(
+        (palette.textPrimary.alpha * 255).toInt(),
+        (palette.textPrimary.red * 255).toInt(),
+        (palette.textPrimary.green * 255).toInt(),
+        (palette.textPrimary.blue * 255).toInt(),
+    )
+    val dangerColorArgb = android.graphics.Color.argb(
+        (palette.danger.alpha * 255).toInt(),
+        (palette.danger.red * 255).toInt(),
+        (palette.danger.green * 255).toInt(),
+        (palette.danger.blue * 255).toInt(),
+    )
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(10.dp)) {
+            val d = minOf(size.width, size.height)
+            val faceRadius = d / 2f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val startAngle = 135f
+            val sweepTotal = 270f
+
+            drawCircle(
+                color = palette.border.copy(alpha = 0.75f),
+                radius = faceRadius * 0.99f,
+                center = center,
+                style = Stroke(width = faceRadius * 0.025f),
+            )
+            drawCircle(color = palette.dialFace, radius = faceRadius * 0.96f, center = center)
+
+            val redFrac = (redlineStart / maxValue.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            if (redFrac < 1f) {
+                drawArc(
+                    color = palette.danger.copy(alpha = 0.30f),
+                    startAngle = startAngle + sweepTotal * redFrac,
+                    sweepAngle = sweepTotal * (1f - redFrac),
+                    useCenter = false,
+                    topLeft = Offset(center.x - faceRadius * 0.91f, center.y - faceRadius * 0.91f),
+                    size = Size(faceRadius * 1.82f, faceRadius * 1.82f),
+                    style = Stroke(width = faceRadius * 0.055f, cap = StrokeCap.Butt),
+                )
+            }
+
+            val majorCount = (maxValue / majorStep).toInt().coerceAtLeast(1)
+            val totalSteps = majorCount * minorSubdivisions.coerceAtLeast(1)
+            val labelPaint = Paint().apply {
+                isAntiAlias = true
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                textSize = (faceRadius * 0.105f).coerceIn(13f, 34f)
+            }
+            for (i in 0..totalSteps) {
+                val frac = i.toFloat() / totalSteps
+                val tickVal = frac * maxValue
+                val isMajor = i % minorSubdivisions.coerceAtLeast(1) == 0
+                val deg = startAngle + sweepTotal * frac
+                val rad = Math.toRadians(deg.toDouble())
+                val outerR = faceRadius * 0.95f
+                val innerR = faceRadius * if (isMajor) 0.855f else 0.90f
+                val tickColor = if (tickVal >= redlineStart) palette.danger else palette.textMuted
+                drawLine(
+                    color = tickColor,
+                    start = Offset(center.x + (innerR * cos(rad)).toFloat(), center.y + (innerR * sin(rad)).toFloat()),
+                    end = Offset(center.x + (outerR * cos(rad)).toFloat(), center.y + (outerR * sin(rad)).toFloat()),
+                    strokeWidth = if (isMajor) 3.5f else 1.8f,
+                    cap = StrokeCap.Round,
+                )
+                if (isMajor) {
+                    val labelR = faceRadius * 0.74f
+                    val lx = center.x + (labelR * cos(rad)).toFloat()
+                    val ly = center.y + (labelR * sin(rad)).toFloat() - (labelPaint.descent() + labelPaint.ascent()) / 2f
+                    labelPaint.color = if (tickVal >= redlineStart) dangerColorArgb else textColorArgb
+                    val textVal = (tickVal / labelDivisor).toInt()
+                    drawContext.canvas.nativeCanvas.drawText("$textVal", lx, ly, labelPaint)
+                }
+            }
+
+            // Needle stops at 0.64 R (never overlaps numerals at 0.74 R), plus outer active tick ray
+            val needleFrac = (animatedVal / maxValue.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            val needleRad = Math.toRadians((startAngle + sweepTotal * needleFrac).toDouble())
+            drawLine(
+                color = palette.needleColor,
+                start = Offset(center.x + (faceRadius * 0.86f * cos(needleRad)).toFloat(), center.y + (faceRadius * 0.86f * sin(needleRad)).toFloat()),
+                end = Offset(center.x + (faceRadius * 0.96f * cos(needleRad)).toFloat(), center.y + (faceRadius * 0.96f * sin(needleRad)).toFloat()),
+                strokeWidth = 6f,
+                cap = StrokeCap.Round,
+            )
+
+            val tipLen = faceRadius * 0.64f
+            val tailLen = faceRadius * 0.16f
+            val perpRad = needleRad + Math.PI / 2.0
+            val halfBase = faceRadius * 0.028f
+            val tip = Offset(center.x + (tipLen * cos(needleRad)).toFloat(), center.y + (tipLen * sin(needleRad)).toFloat())
+            val tail = Offset(center.x - (tailLen * cos(needleRad)).toFloat(), center.y - (tailLen * sin(needleRad)).toFloat())
+            val left = Offset(center.x + (halfBase * cos(perpRad)).toFloat(), center.y + (halfBase * sin(perpRad)).toFloat())
+            val right = Offset(center.x - (halfBase * cos(perpRad)).toFloat(), center.y - (halfBase * sin(perpRad)).toFloat())
+            val needlePath = Path().apply {
+                moveTo(tail.x, tail.y)
+                lineTo(left.x, left.y)
+                lineTo(tip.x, tip.y)
+                lineTo(right.x, right.y)
+                close()
+            }
+            drawPath(path = needlePath, color = palette.needleColor)
+            drawCircle(color = palette.border, radius = faceRadius * 0.075f, center = center)
+            drawCircle(color = palette.surfaceElevated, radius = faceRadius * 0.052f, center = center)
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 26.dp)
+                .background(palette.surfaceElevated.copy(alpha = 0.92f), RoundedCornerShape(12.dp))
+                .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                .padding(horizontal = 18.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = digitalText,
+                color = if (clamped >= redlineStart) palette.danger else palette.textPrimary,
+                fontSize = 36.sp,
+                fontWeight = FontWeight.ExtraBold,
+                fontFamily = FontFamily.Monospace,
+                lineHeight = 38.sp,
+            )
+            Text(
+                text = "$title • $unit",
+                color = palette.textMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+/** Slim top speed-intensity bar shown in GNSS mode instead of blank 0-RPM LED pills. */
+@Composable
+fun SpeedBandBar(
+    speedKmh: Float,
+    speedAlertKmh: Int,
+    palette: DashPalette,
+    modifier: Modifier = Modifier,
+) {
+    val fraction = (speedKmh / speedAlertKmh.coerceAtLeast(60).toFloat()).coerceIn(0f, 1f)
+    val barColor = when {
+        speedKmh >= speedAlertKmh -> palette.danger
+        fraction >= 0.78f -> palette.warning
+        else -> palette.primaryAccent
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .background(palette.surfaceElevated, RoundedCornerShape(3.dp)),
+    ) {
+        if (fraction > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .height(6.dp)
+                    .background(barColor, RoundedCornerShape(3.dp)),
             )
         }
     }
@@ -417,11 +610,15 @@ fun TachometerArc(
     palette: DashPalette,
     speedAlertKmh: Int,
     modifier: Modifier = Modifier,
+    primaryValue: Float = rpm.toFloat(),
+    primaryMax: Float = maxRpmScale.toFloat(),
+    primaryAlertStart: Float = redlineRpm.toFloat(),
+    footerLabel: String = "KM/H  •  $rpm RPM",
 ) {
-    val animatedRpm by animateFloatAsState(
-        targetValue = rpm.coerceIn(0, maxRpmScale).toFloat(),
+    val animatedPrimary by animateFloatAsState(
+        targetValue = primaryValue.coerceIn(0f, primaryMax),
         animationSpec = tween(durationMillis = 120),
-        label = "rpm",
+        label = "arc_primary",
     )
     val speedColor = if (speedKmh >= speedAlertKmh) palette.danger else palette.textPrimary
 
@@ -445,8 +642,8 @@ fun TachometerArc(
                 style = Stroke(width = stroke, cap = StrokeCap.Round),
             )
 
-            // Redline zone
-            val redFraction = redlineRpm.toFloat() / maxRpmScale
+            // Redline / alert zone
+            val redFraction = (primaryAlertStart / primaryMax.coerceAtLeast(1f)).coerceIn(0f, 1f)
             val redStart = startAngle + sweepTotal * redFraction
             val redSweep = sweepTotal * (1f - redFraction)
             drawArc(
@@ -459,8 +656,8 @@ fun TachometerArc(
                 style = Stroke(width = stroke, cap = StrokeCap.Round),
             )
 
-            // Active RPM sweep
-            val progress = (animatedRpm / maxRpmScale).coerceIn(0f, 1f)
+            // Active sweep
+            val progress = (animatedPrimary / primaryMax.coerceAtLeast(1f)).coerceIn(0f, 1f)
             val activeSweep = sweepTotal * progress
             if (activeSweep > 0.5f) {
                 drawArc(
@@ -478,14 +675,14 @@ fun TachometerArc(
                 )
             }
 
-            // Major tick marks (0..8 x1000)
+            // Major tick marks
             val center = Offset(size.width / 2f, size.height / 2f)
             val rOuter = diameter / 2f - stroke * 0.72f
             val rInner = rOuter - stroke * 0.55f
             for (step in 0..8) {
                 val deg = startAngle + sweepTotal * (step / 8f)
                 val rad = Math.toRadians(deg.toDouble())
-                val tickColor = if (step * 1000 >= redlineRpm) palette.danger else palette.textMuted
+                val tickColor = if (step / 8f >= redFraction) palette.danger else palette.textMuted
                 drawLine(
                     color = tickColor,
                     start = Offset(
@@ -519,12 +716,160 @@ fun TachometerArc(
                 lineHeight = 96.sp,
             )
             Text(
-                text = "KM/H  •  $rpm RPM",
+                text = footerLabel,
                 color = palette.textMuted,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.sp,
             )
+        }
+    }
+}
+
+@Composable
+fun SpeedHistoryCard(
+    speedKmh: Float,
+    maxSpeedKmh: Float,
+    avgSpeedKmh: Float,
+    history: List<Float>,
+    palette: DashPalette,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .background(palette.surface, RoundedCornerShape(16.dp))
+            .border(1.dp, palette.border, RoundedCornerShape(16.dp))
+            .padding(18.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("实时速度曲线 (GNSS)", color = palette.textMuted, fontSize = 14.sp)
+            Text(
+                text = "峰值 ${maxSpeedKmh.toInt()} • 均速 ${avgSpeedKmh.toInt()}",
+                color = palette.secondaryAccent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = "${speedKmh.toInt()}",
+                color = palette.textPrimary,
+                fontSize = 36.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+            )
+            Text(
+                text = " km/h",
+                color = palette.primaryAccent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(bottom = 5.dp),
+            )
+        }
+        Canvas(modifier = Modifier.fillMaxWidth().height(58.dp)) {
+            if (history.size < 2) return@Canvas
+            val maxVal = maxOf(120f, maxSpeedKmh, history.maxOrNull() ?: 120f)
+            val linePath = Path()
+            val fillPath = Path()
+            history.forEachIndexed { idx, v ->
+                val x = idx.toFloat() / (history.size - 1) * size.width
+                val norm = (v / maxVal).coerceIn(0f, 1f)
+                val y = size.height * (1f - norm * 0.88f)
+                if (idx == 0) {
+                    linePath.moveTo(x, y)
+                    fillPath.moveTo(x, size.height)
+                    fillPath.lineTo(x, y)
+                } else {
+                    linePath.lineTo(x, y)
+                    fillPath.lineTo(x, y)
+                }
+            }
+            fillPath.lineTo(size.width, size.height)
+            fillPath.close()
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(
+                    listOf(palette.primaryAccent.copy(alpha = 0.25f), Color.Transparent),
+                ),
+            )
+            drawPath(
+                path = linePath,
+                color = palette.primaryAccent,
+                style = Stroke(width = 4f, cap = StrokeCap.Round),
+            )
+        }
+    }
+}
+
+@Composable
+fun GnssCompassCard(
+    headingDeg: Float?,
+    directionLabel: String,
+    altitudeMeters: Double?,
+    accuracyMeters: Float?,
+    satellitesUsed: Int?,
+    satellitesTotal: Int?,
+    palette: DashPalette,
+    modifier: Modifier = Modifier,
+) {
+    val animatedDeg by animateFloatAsState(
+        targetValue = headingDeg ?: 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "compass",
+    )
+    Row(
+        modifier = modifier
+            .background(palette.surface, RoundedCornerShape(16.dp))
+            .border(1.dp, palette.border, RoundedCornerShape(16.dp))
+            .padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(modifier = Modifier.width(86.dp).height(86.dp)) {
+            val r = minOf(size.width, size.height) / 2f
+            val center = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(color = palette.surfaceElevated, radius = r, center = center)
+            drawCircle(color = palette.border, radius = r, center = center, style = Stroke(width = 2.5f))
+            for (q in 0..3) {
+                val rad = Math.toRadians(q * 90.0 - 90.0)
+                val inner = r * 0.78f
+                val outer = r * 0.94f
+                drawLine(
+                    color = if (q == 0) palette.danger else palette.textMuted,
+                    start = Offset(center.x + (inner * cos(rad)).toFloat(), center.y + (inner * sin(rad)).toFloat()),
+                    end = Offset(center.x + (outer * cos(rad)).toFloat(), center.y + (outer * sin(rad)).toFloat()),
+                    strokeWidth = if (q == 0) 4f else 2f,
+                    cap = StrokeCap.Round,
+                )
+            }
+            if (headingDeg != null) {
+                val pointerRad = Math.toRadians(animatedDeg.toDouble() - 90.0)
+                val tip = Offset(center.x + (r * 0.64f * cos(pointerRad)).toFloat(), center.y + (r * 0.64f * sin(pointerRad)).toFloat())
+                val tail = Offset(center.x - (r * 0.28f * cos(pointerRad)).toFloat(), center.y - (r * 0.28f * sin(pointerRad)).toFloat())
+                drawLine(color = palette.needleColor, start = center, end = tip, strokeWidth = 5f, cap = StrokeCap.Round)
+                drawLine(color = palette.textMuted, start = tail, end = center, strokeWidth = 4f, cap = StrokeCap.Round)
+                drawCircle(color = palette.primaryAccent, radius = 5f, center = center)
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("GNSS 航向罗盘", color = palette.textMuted, fontSize = 13.sp)
+            Text(
+                text = if (headingDeg != null) "$directionLabel ${headingDeg.toInt()}°" else "起步后显示航向",
+                color = palette.textPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+            )
+            val altStr = altitudeMeters?.let { "海拔 ${it.toInt()}m" } ?: "海拔 --"
+            val accStr = accuracyMeters?.let { "精度 ±${"%.1f".format(it)}m" } ?: "精度待定"
+            val satStr = if (satellitesUsed != null && satellitesTotal != null) "$satellitesUsed/$satellitesTotal 星" else "GPS在线"
+            Text("$altStr  •  $accStr", color = palette.textMuted, fontSize = 12.sp)
+            Text("定位状态：$satStr", color = palette.secondaryAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

@@ -168,12 +168,24 @@ class MainActivity : ComponentActivity() {
                     DashPreferences.saveSpeedAlertKmh(this, it)
                 },
                 onRefreshDevices = {
-                    pairedDevices = repository.pairedBluetoothDevices()
-                    secondaryDisplays = ClusterPresentationHelper.listSecondaryDisplays(this)
-                    dimNaviStatus = ClusterPresentationHelper.probeDimNaviStatus()
+                    val activity = this
+                    uiBackgroundExecutor.execute {
+                        val paired = repository.pairedBluetoothDevices()
+                        val displays = ClusterPresentationHelper.listSecondaryDisplays(activity)
+                        val dimStatus = ClusterPresentationHelper.probeDimNaviStatus()
+                        runOnUiThread {
+                            pairedDevices = paired
+                            secondaryDisplays = displays
+                            dimNaviStatus = dimStatus
+                        }
+                    }
                 },
             )
         }
+    }
+
+    private val uiBackgroundExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "lynk03-ui-probe").apply { isDaemon = true }
     }
 
     override fun onResume() {
@@ -182,6 +194,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        uiBackgroundExecutor.shutdownNow()
         ClusterPresentationHelper.dismiss()
         repository.stop()
         super.onDestroy()

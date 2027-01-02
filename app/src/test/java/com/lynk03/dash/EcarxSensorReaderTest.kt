@@ -37,4 +37,12 @@ class EcarxSensorReaderTest {
         assertEquals(42.5f, EcarxSensorReader.normalizeFuelPercent(42.5f)!!, 0.01f)
         assertEquals(38.0f, EcarxSensorReader.normalizeFuelPercent(38000f)!!, 0.01f)
     }
+
+    @Test
+    fun recognizesWrappedSecurityExceptionAsPermissionFailure() {
+        val wrapped = java.lang.reflect.InvocationTargetException(SecurityException("Permission denied"))
+        org.junit.Assert.assertTrue(EcarxSensorReader.isPermissionFailure(wrapped))
+        org.junit.Assert.assertTrue(EcarxSensorReader.isPermissionFailure(SecurityException("denied")))
+        org.junit.Assert.assertFalse(EcarxSensorReader.isPermissionFailure(IllegalStateException("timeout")))
+    }
 }

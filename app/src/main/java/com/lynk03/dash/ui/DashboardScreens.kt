@@ -44,12 +44,17 @@ import com.lynk03.dash.data.TelemetryState
 import com.lynk03.dash.ui.components.AccentStripeBar
 import com.lynk03.dash.ui.components.BoostHistoryCard
 import com.lynk03.dash.ui.components.ClassicAnalogDial
+import com.lynk03.dash.ui.components.GnssCompassCard
 import com.lynk03.dash.ui.components.LfaMovingRingGauge
 import com.lynk03.dash.ui.components.MetricCard
+import com.lynk03.dash.ui.components.PrecisionAnalogDial
 import com.lynk03.dash.ui.components.ShiftLightBar
+import com.lynk03.dash.ui.components.SpeedBandBar
+import com.lynk03.dash.ui.components.SpeedHistoryCard
 import com.lynk03.dash.ui.components.TachometerArc
 import com.lynk03.dash.ui.components.TpmsCard
 import com.lynk03.dash.vehicle.ClusterPresentationHelper
+import com.lynk03.dash.vehicle.GpsSpeedReader
 import com.lynk03.dash.ui.theme.DashPalette
 import com.lynk03.dash.ui.theme.paletteFor
 import java.text.SimpleDateFormat
@@ -132,12 +137,20 @@ fun DashboardRoot(
             Spacer(Modifier.height(10.dp))
             AccentStripeBar(colors = palette.stripeColors)
             if (palette.stripeColors.isNotEmpty()) Spacer(Modifier.height(6.dp))
-            ShiftLightBar(
-                rpm = state.rpm,
-                shiftRpm = shiftRpm,
-                redlineRpm = redlineRpm,
-                palette = palette,
-            )
+            if (state.hasObdEngineData) {
+                ShiftLightBar(
+                    rpm = state.rpm,
+                    shiftRpm = shiftRpm,
+                    redlineRpm = redlineRpm,
+                    palette = palette,
+                )
+            } else {
+                SpeedBandBar(
+                    speedKmh = state.speedKmh,
+                    speedAlertKmh = speedAlertKmh,
+                    palette = palette,
+                )
+            }
             Spacer(Modifier.height(14.dp))
 
             when (themeMode) {
@@ -145,40 +158,80 @@ fun DashboardRoot(
                 DashThemeMode.BLACK_RED_CLASSIC,
                 DashThemeMode.WHITE_BLACK_CLASSIC,
                 DashThemeMode.BRITISH_RACING,
-                -> PorscheClassicClusterLayout(
-                    state = state,
-                    redlineRpm = redlineRpm,
-                    speedAlertKmh = speedAlertKmh,
-                    palette = palette,
-                    onResetPeaks = onResetPeaks,
-                    modifier = Modifier.weight(1f),
-                )
-                DashThemeMode.LEXUS_LFA -> LfaClusterLayout(
-                    state = state,
-                    redlineRpm = redlineRpm,
-                    speedAlertKmh = speedAlertKmh,
-                    palette = palette,
-                    onResetPeaks = onResetPeaks,
-                    modifier = Modifier.weight(1f),
-                )
-                DashThemeMode.AUDI_VIRTUAL -> AudiVirtualCockpitLayout(
-                    state = state,
-                    redlineRpm = redlineRpm,
-                    speedAlertKmh = speedAlertKmh,
-                    palette = palette,
-                    onResetPeaks = onResetPeaks,
-                    modifier = Modifier.weight(1f),
-                )
+                -> if (state.hasObdEngineData) {
+                    PorscheClassicClusterLayout(
+                        state = state,
+                        redlineRpm = redlineRpm,
+                        speedAlertKmh = speedAlertKmh,
+                        palette = palette,
+                        onResetPeaks = onResetPeaks,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    GnssClassicClusterLayout(
+                        state = state,
+                        speedAlertKmh = speedAlertKmh,
+                        palette = palette,
+                        onResetPeaks = onResetPeaks,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                DashThemeMode.LEXUS_LFA -> if (state.hasObdEngineData) {
+                    LfaClusterLayout(
+                        state = state,
+                        redlineRpm = redlineRpm,
+                        speedAlertKmh = speedAlertKmh,
+                        palette = palette,
+                        onResetPeaks = onResetPeaks,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    GnssLfaClusterLayout(
+                        state = state,
+                        speedAlertKmh = speedAlertKmh,
+                        palette = palette,
+                        onResetPeaks = onResetPeaks,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                DashThemeMode.AUDI_VIRTUAL -> if (state.hasObdEngineData) {
+                    AudiVirtualCockpitLayout(
+                        state = state,
+                        redlineRpm = redlineRpm,
+                        speedAlertKmh = speedAlertKmh,
+                        palette = palette,
+                        onResetPeaks = onResetPeaks,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    GnssAudiCockpitLayout(
+                        state = state,
+                        speedAlertKmh = speedAlertKmh,
+                        palette = palette,
+                        onResetPeaks = onResetPeaks,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 DashThemeMode.LYNK_SPORT,
                 DashThemeMode.BMW_M_SPORT,
-                -> SportDashboardLayout(
-                    state = state,
-                    redlineRpm = redlineRpm,
-                    speedAlertKmh = speedAlertKmh,
-                    palette = palette,
-                    onResetPeaks = onResetPeaks,
-                    modifier = Modifier.weight(1f),
-                )
+                -> if (state.hasObdEngineData) {
+                    SportDashboardLayout(
+                        state = state,
+                        redlineRpm = redlineRpm,
+                        speedAlertKmh = speedAlertKmh,
+                        palette = palette,
+                        onResetPeaks = onResetPeaks,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    GnssSportClusterLayout(
+                        state = state,
+                        speedAlertKmh = speedAlertKmh,
+                        palette = palette,
+                        onResetPeaks = onResetPeaks,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
 
@@ -225,8 +278,18 @@ private fun TopCockpitBar(
     onCycleTheme: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    val timeText = remember(state.rpm, state.speedKmh) {
+    val minuteBucket = System.currentTimeMillis() / 30_000L
+    val timeText = remember(minuteBucket) {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    }
+    val statusBadgeText = buildString {
+        append(state.activeSource)
+        if (!state.hasObdEngineData && state.satellitesUsed != null && state.satellitesTotal != null) {
+            append(" · ${state.satellitesUsed}/${state.satellitesTotal}星")
+        }
+        if (!state.hasObdEngineData && state.accuracyMeters != null) {
+            append(" · ±${"%.1f".format(state.accuracyMeters)}m")
+        }
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -265,7 +328,7 @@ private fun TopCockpitBar(
                         .width(8.dp)
                         .background(if (state.connected) Color(0xFF22C55E) else palette.warning, CircleShape),
                 )
-                Text(text = state.activeSource, color = palette.textMuted, fontSize = 13.sp)
+                Text(text = statusBadgeText, color = palette.textMuted, fontSize = 13.sp)
             }
         }
 
@@ -292,6 +355,370 @@ private fun TopCockpitBar(
                 colors = ButtonDefaults.buttonColors(containerColor = palette.primaryAccent),
             ) {
                 Text("数据源 / 设置", color = palette.onPrimaryAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/**
+ * GNSS-first layouts for CS11_A4 when OBD/ECARX RPM is absent: displays only genuine readable
+ * GNSS telemetry (speed dial, speed curve, compass heading, altitude/accuracy, trip & 0-60/0-100).
+ */
+@Composable
+private fun GnssClassicClusterLayout(
+    state: TelemetryState,
+    speedAlertKmh: Int,
+    palette: DashPalette,
+    onResetPeaks: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Box(
+            modifier = Modifier
+                .weight(1.22f)
+                .fillMaxHeight()
+                .background(palette.surface, RoundedCornerShape(24.dp))
+                .border(1.dp, palette.border, RoundedCornerShape(24.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            PrecisionAnalogDial(
+                value = state.speedKmh,
+                maxValue = 260f,
+                redlineStart = speedAlertKmh.toFloat(),
+                majorStep = 20f,
+                minorSubdivisions = 2,
+                labelDivisor = 1f,
+                title = "KM/H",
+                unit = state.gear,
+                digitalText = "${state.speedKmh.toInt()}",
+                palette = palette,
+                modifier = Modifier.fillMaxSize().padding(6.dp),
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(0.98f).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GnssCompassCard(
+                headingDeg = state.headingDeg,
+                directionLabel = GpsSpeedReader.compassDirectionLabel(state.headingDeg),
+                altitudeMeters = state.altitudeMeters,
+                accuracyMeters = state.accuracyMeters,
+                satellitesUsed = state.satellitesUsed,
+                satellitesTotal = state.satellitesTotal,
+                palette = palette,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            SprintMetricsRow(state = state, palette = palette, onResetPeaks = onResetPeaks, modifier = Modifier.weight(1f))
+            TripTelemetryRow(state = state, palette = palette, onResetPeaks = onResetPeaks, modifier = Modifier.weight(1f))
+            OptionalVehicleExtrasRow(state = state, palette = palette)
+        }
+
+        Column(
+            modifier = Modifier.weight(1.05f).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SpeedHistoryCard(
+                speedKmh = state.speedKmh,
+                maxSpeedKmh = state.maxSpeedKmh,
+                avgSpeedKmh = state.avgSpeedKmh,
+                history = state.speedHistory,
+                palette = palette,
+                modifier = Modifier.weight(1.15f).fillMaxWidth(),
+            )
+            GnssSignalGrid(state = state, palette = palette, onResetPeaks = onResetPeaks, modifier = Modifier.weight(0.85f))
+        }
+    }
+}
+
+@Composable
+private fun GnssLfaClusterLayout(
+    state: TelemetryState,
+    speedAlertKmh: Int,
+    palette: DashPalette,
+    onResetPeaks: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(modifier = Modifier.weight(0.92f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            GnssCompassCard(
+                headingDeg = state.headingDeg,
+                directionLabel = GpsSpeedReader.compassDirectionLabel(state.headingDeg),
+                altitudeMeters = state.altitudeMeters,
+                accuracyMeters = state.accuracyMeters,
+                satellitesUsed = state.satellitesUsed,
+                satellitesTotal = state.satellitesTotal,
+                palette = palette,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            SprintMetricsRow(state = state, palette = palette, onResetPeaks = onResetPeaks, modifier = Modifier.weight(1f))
+            OptionalVehicleExtrasRow(state = state, palette = palette)
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1.45f)
+                .fillMaxHeight()
+                .background(palette.surface, RoundedCornerShape(24.dp))
+                .border(1.dp, palette.border, RoundedCornerShape(24.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            LfaMovingRingGauge(
+                rpm = state.rpm,
+                speedKmh = state.speedKmh,
+                gear = state.gear,
+                speedAlertKmh = speedAlertKmh,
+                palette = palette,
+                primaryValue = state.speedKmh,
+                primaryMax = 260f,
+                primaryAlertStart = speedAlertKmh.toFloat(),
+                footerLabel = "KM/H  •  峰值 ${state.maxSpeedKmh.toInt()} km/h",
+                modifier = Modifier.fillMaxSize().padding(8.dp),
+            )
+        }
+
+        Column(modifier = Modifier.weight(0.92f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            SpeedHistoryCard(
+                speedKmh = state.speedKmh,
+                maxSpeedKmh = state.maxSpeedKmh,
+                avgSpeedKmh = state.avgSpeedKmh,
+                history = state.speedHistory,
+                palette = palette,
+                modifier = Modifier.weight(1.05f).fillMaxWidth(),
+            )
+            TripTelemetryRow(state = state, palette = palette, onResetPeaks = onResetPeaks, modifier = Modifier.weight(0.95f))
+        }
+    }
+}
+
+@Composable
+private fun GnssAudiCockpitLayout(
+    state: TelemetryState,
+    speedAlertKmh: Int,
+    palette: DashPalette,
+    onResetPeaks: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(modifier = Modifier.weight(0.95f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            GnssCompassCard(
+                headingDeg = state.headingDeg,
+                directionLabel = GpsSpeedReader.compassDirectionLabel(state.headingDeg),
+                altitudeMeters = state.altitudeMeters,
+                accuracyMeters = state.accuracyMeters,
+                satellitesUsed = state.satellitesUsed,
+                satellitesTotal = state.satellitesTotal,
+                palette = palette,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+            GnssSignalGrid(state = state, palette = palette, onResetPeaks = onResetPeaks, modifier = Modifier.weight(1f))
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1.65f)
+                .fillMaxHeight()
+                .background(palette.surface, RoundedCornerShape(24.dp))
+                .border(1.dp, palette.border, RoundedCornerShape(24.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("GNSS VIRTUAL COCKPIT", color = palette.primaryAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Text("状态 ${state.gear}", color = palette.secondaryAccent, fontSize = 18.sp, fontWeight = FontWeight.Black)
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "${state.speedKmh.toInt()}",
+                    color = if (state.speedKmh >= speedAlertKmh) palette.danger else palette.textPrimary,
+                    fontSize = 108.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 108.sp,
+                )
+                Text("KM/H", color = palette.textMuted, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+            }
+            SpeedHistoryCard(
+                speedKmh = state.speedKmh,
+                maxSpeedKmh = state.maxSpeedKmh,
+                avgSpeedKmh = state.avgSpeedKmh,
+                history = state.speedHistory,
+                palette = palette,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        Column(modifier = Modifier.weight(0.95f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SprintMetricsRow(state = state, palette = palette, onResetPeaks = onResetPeaks, modifier = Modifier.weight(1f))
+            TripTelemetryRow(state = state, palette = palette, onResetPeaks = onResetPeaks, modifier = Modifier.weight(1f))
+            OptionalVehicleExtrasRow(state = state, palette = palette)
+        }
+    }
+}
+
+@Composable
+private fun GnssSportClusterLayout(
+    state: TelemetryState,
+    speedAlertKmh: Int,
+    palette: DashPalette,
+    onResetPeaks: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            SpeedHistoryCard(
+                speedKmh = state.speedKmh,
+                maxSpeedKmh = state.maxSpeedKmh,
+                avgSpeedKmh = state.avgSpeedKmh,
+                history = state.speedHistory,
+                palette = palette,
+                modifier = Modifier.weight(1.1f).fillMaxWidth(),
+            )
+            SprintMetricsRow(state = state, palette = palette, onResetPeaks = onResetPeaks, modifier = Modifier.weight(0.9f))
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1.35f)
+                .fillMaxHeight()
+                .background(palette.surface, RoundedCornerShape(24.dp))
+                .border(1.dp, palette.border, RoundedCornerShape(24.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            TachometerArc(
+                rpm = state.rpm,
+                speedKmh = state.speedKmh,
+                gear = state.gear,
+                palette = palette,
+                speedAlertKmh = speedAlertKmh,
+                primaryValue = state.speedKmh,
+                primaryMax = 240f,
+                primaryAlertStart = speedAlertKmh.toFloat(),
+                footerLabel = "KM/H  •  均速 ${state.avgSpeedKmh.toInt()} km/h",
+                modifier = Modifier.fillMaxSize().padding(8.dp),
+            )
+        }
+
+        Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            GnssCompassCard(
+                headingDeg = state.headingDeg,
+                directionLabel = GpsSpeedReader.compassDirectionLabel(state.headingDeg),
+                altitudeMeters = state.altitudeMeters,
+                accuracyMeters = state.accuracyMeters,
+                satellitesUsed = state.satellitesUsed,
+                satellitesTotal = state.satellitesTotal,
+                palette = palette,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TripTelemetryRow(state = state, palette = palette, onResetPeaks = onResetPeaks, modifier = Modifier.weight(1f))
+            OptionalVehicleExtrasRow(state = state, palette = palette)
+        }
+    }
+}
+
+@Composable
+private fun SprintMetricsRow(
+    state: TelemetryState,
+    palette: DashPalette,
+    onResetPeaks: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        MetricCard(
+            title = "0 - 60 km/h",
+            value = (state.zeroToSixtyBestSec ?: state.zeroToSixtySec)?.let { "%.2f".format(it) } ?: "--",
+            unit = "s",
+            subtitle = state.zeroToSixtySec?.let { "本次 ${"%.2f".format(it)} s" } ?: "静止起步自动触发",
+            palette = palette,
+            modifier = Modifier.weight(1f).fillMaxHeight().clickable { onResetPeaks() },
+        )
+        MetricCard(
+            title = "0 - 100 km/h",
+            value = (state.zeroToHundredBestSec ?: state.zeroToHundredSec)?.let { "%.2f".format(it) } ?: "--",
+            unit = "s",
+            subtitle = state.zeroToHundredSec?.let { "本次 ${"%.2f".format(it)} s" } ?: "点击重置极值",
+            palette = palette,
+            modifier = Modifier.weight(1f).fillMaxHeight().clickable { onResetPeaks() },
+        )
+    }
+}
+
+@Composable
+private fun TripTelemetryRow(
+    state: TelemetryState,
+    palette: DashPalette,
+    onResetPeaks: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        MetricCard(
+            title = "本次行程",
+            value = "%.2f".format(state.tripDistanceKm),
+            unit = "km",
+            subtitle = "行驶 ${GpsSpeedReader.formatDurationSeconds(state.tripMovingSec)}（点击清零）",
+            palette = palette,
+            modifier = Modifier.weight(1f).fillMaxHeight().clickable { onResetPeaks() },
+        )
+        MetricCard(
+            title = "最高 / 平均车速",
+            value = "${state.maxSpeedKmh.toInt()} / ${state.avgSpeedKmh.toInt()}",
+            unit = "km/h",
+            subtitle = "实时 GNSS 统计",
+            palette = palette,
+            modifier = Modifier.weight(1f).fillMaxHeight().clickable { onResetPeaks() },
+        )
+    }
+}
+
+@Composable
+private fun GnssSignalGrid(
+    state: TelemetryState,
+    palette: DashPalette,
+    onResetPeaks: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        MetricCard(
+            title = "海拔高度",
+            value = state.altitudeMeters?.toInt()?.toString() ?: "--",
+            unit = "m",
+            subtitle = state.accuracyMeters?.let { "定位误差 ±${"%.1f".format(it)} m" } ?: "等待 GNSS 锁定",
+            palette = palette,
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+        )
+        MetricCard(
+            title = "本次最高车速",
+            value = "${state.maxSpeedKmh.toInt()}",
+            unit = "km/h",
+            subtitle = "均速 ${state.avgSpeedKmh.toInt()} km/h · 点击清零",
+            palette = palette,
+            accent = palette.secondaryAccent,
+            modifier = Modifier.weight(1f).fillMaxHeight().clickable { onResetPeaks() },
+        )
+    }
+}
+
+@Composable
+private fun OptionalVehicleExtrasRow(state: TelemetryState, palette: DashPalette) {
+    if (!state.hasTpmsPressure && state.coolantTempC == null && state.ambientTempC == null && state.odometerKm == null) {
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (state.hasTpmsPressure) {
+            TpmsCard(tpms = state.tpms, palette = palette, modifier = Modifier.fillMaxWidth())
+        }
+        val items = buildList {
+            state.coolantTempC?.let { add(Triple("冷却液水温", "${it.toInt()}", "°C")) }
+            state.ambientTempC?.let { add(Triple("车外气温", "%.1f".format(it), "°C")) }
+            state.odometerKm?.let { add(Triple("表显总里程", "$it", "km")) }
+        }
+        if (items.isNotEmpty()) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                items.forEach { (title, v, unit) ->
+                    MetricCard(title = title, value = v, unit = unit, palette = palette, modifier = Modifier.weight(1f))
+                }
             }
         }
     }
@@ -826,17 +1253,25 @@ private fun SettingsOverlay(
                     color = palette.secondaryAccent, fontSize = 12.sp)
             }
 
-            Text("数据源模式", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DataSourceMode.entries.forEach { mode ->
-                    val selected = mode == sourceMode
-                    Button(
-                        onClick = { onSourceSelected(mode) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (selected) palette.primaryAccent else palette.surfaceElevated,
-                        ),
-                    ) {
-                        Text(mode.label, color = if (selected) palette.onPrimaryAccent else palette.textPrimary, fontSize = 13.sp)
+            Text("数据源模式（领克 03 CS11_A4 默认纯 GNSS 仅显示可读数据）", color = palette.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DataSourceMode.entries.chunked(3).forEach { rowModes ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowModes.forEach { mode ->
+                            val selected = mode == sourceMode
+                            Button(
+                                onClick = { onSourceSelected(mode) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (selected) palette.primaryAccent else palette.surfaceElevated,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(mode.label, color = if (selected) palette.onPrimaryAccent else palette.textPrimary, fontSize = 13.sp)
+                            }
+                        }
+                        repeat(3 - rowModes.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }
